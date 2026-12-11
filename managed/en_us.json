@@ -1,0 +1,10 @@
+{
+  "ggtusr.page": "Upscaling",
+  "ggtusr.provider": "World upscaler",
+  "ggtusr.provider.help": "Auto uses SR with supported shader packs, then Vira if installed or GGTU otherwise. Selecting SR keeps Vira and GGTU upscaling off and leaves shader compatibility to SR. GGTU controls frame generation separately.",
+  "ggtusr.mode.AUTO": "Auto",
+  "ggtusr.mode.SR": "Super Resolution",
+  "ggtusr.mode.GGTU": "GGTU",
+  "ggtusr.mode.VIRA": "Vira",
+  "ggtusr.mode.OFF": "Off"
+}

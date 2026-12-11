@@ -1,0 +1,10 @@
+{
+  "ggtusr.page": "超分辨率管理",
+  "ggtusr.provider": "世界超分辨率",
+  "ggtusr.provider.help": "自动模式按光影选择 SR、Vira 或 GGTU。手动选择 SR 时，由 SR 自身决定能否超分，Vira 和 GGTU 超分关闭。补帧由 GGTU 单独控制。",
+  "ggtusr.mode.AUTO": "自动",
+  "ggtusr.mode.SR": "Super Resolution",
+  "ggtusr.mode.GGTU": "GGTU",
+  "ggtusr.mode.VIRA": "Vira",
+  "ggtusr.mode.OFF": "关闭超分"
+}

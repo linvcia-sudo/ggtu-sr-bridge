@@ -1,0 +1,12 @@
+/releases/
+*.jar
+*.class
+*.zip
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.vscode/
+.env
+.env.*

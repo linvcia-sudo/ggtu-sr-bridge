@@ -1,0 +1,123 @@
+{
+  "26.2-fabric": {
+    "gg": {
+      "version_id": "PM1hR6Zg",
+      "file": "NeoGGTU-1.2.4+mc26.2.jar",
+      "sha512": "e67c766c9479d1122de04400b5177a6f3f874b910659fbfd90ff2e738ba603966f9cf9ac5761531a0ee6e7f1d9b3601fb889cd5579cf7c44962521ffe491b36c",
+      "version": "1.2.4+mc26.2"
+    },
+    "sr": {
+      "version_id": "55cs5cN5",
+      "file": "super_resolution-fabric-26.2-0.9.3-alpha.1+opengl.jar",
+      "sha512": "8653e26a4ee3b6e318b9ea8e7ac9441f9c510242c7fa72ec71da65b2b38e4ba37c2fc820a66318a04c175be00ce726013e9f3a5281144aeffbf35d9f2f80b59a",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "a07202677798f8dd038682a835a91d7de12b9e012871872ff2567ec435257380edc046d146a7c53cd3c5b20f38625a758867a3a8aa76eb573257a1aed04e5753"
+    }
+  },
+  "1.20.1-fabric": {
+    "gg": {
+      "version_id": "5nIyehJ5",
+      "file": "GGTU-5.2.4+mc1.20-1.20.1.jar",
+      "sha512": "51275d71a4a89fbb34487e56e6177e043b3808cc2dcdfce8103089cc65877237283b57982de89a7260d91a5f94048c6396195280a4abc3db4385f7b43e9a76a9",
+      "version": "5.2.4+mc1.20.1"
+    },
+    "sr": {
+      "version_id": "eepk3ttr",
+      "file": "super_resolution-fabric-1.20.1-0.8.2-alpha.1.jar",
+      "sha512": "8a743b69621037e9219071839265d014b64ccee6d99b3959f444dd3a3940f0f5c5bc7cec22a06f8b4d117e8ba4646a2e2b9e7071381c626149205a1b9b1c72ea"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "a07202677798f8dd038682a835a91d7de12b9e012871872ff2567ec435257380edc046d146a7c53cd3c5b20f38625a758867a3a8aa76eb573257a1aed04e5753"
+    }
+  },
+  "1.20.1-forge": {
+    "gg": {
+      "version_id": "n9K43vEy",
+      "file": "ForgeGGTU-1.2.4+mc1.20.1.jar",
+      "sha512": "02ed2af6763bec0e7226564028b628b4c0dbc87c848333b02398f755381ca93acbd10944bb599c52106ff5cb37670f4e3d13e94882f4336aade75ed5a8f91ad7",
+      "version": "1.2.4+mc1.20.1"
+    },
+    "sr": {
+      "version_id": "eECeItWI",
+      "file": "super_resolution-forge-1.20.1-0.9.3-alpha.1+opengl.jar",
+      "sha512": "900530fa91205e54ca0b597aa2d3c687abdaed6e18a089fccc58ac2382444dcb99e1065e42d36a2042d57baeda89499ca454e1bc1dc89fcfafb5714ac7a8054e",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "c9b955e53f5d4931637479216482f88fd39cc0c1dd6743faa5aa2f314b971e1e89e89f9ce738d28506f9d0bc01e8e5e2efeb06b1cf8a6f7cd61a62c462732e18"
+    }
+  },
+  "1.21.1-fabric": {
+    "gg": {
+      "version_id": "vi83GP2L",
+      "file": "GGTU-5.2.4+mc1.21-1.21.1.jar",
+      "sha512": "77fc2a9cb68c11923f842facb640d4d2de2f50dbd4b95abcf86e16d59d0de28c7ac21253f5e191c0753e369475b7b8f73b634c78679ea45021ed07bc34e8ee40",
+      "version": "5.2.4+mc1.21.1"
+    },
+    "sr": {
+      "version_id": "dW4Baq1U",
+      "file": "super_resolution-fabric-1.21..1.21.1-0.9.3-alpha.1+opengl.jar",
+      "sha512": "15dbd8218dc2b09f51c7865c6ccc39e2b71d52e7ef932463b36cbbace89717b97517c3ae4f4790695318e51787ecf0bbfdb0a76d7c9546a7c1b27d6b5b44e6d8",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "a07202677798f8dd038682a835a91d7de12b9e012871872ff2567ec435257380edc046d146a7c53cd3c5b20f38625a758867a3a8aa76eb573257a1aed04e5753"
+    }
+  },
+  "1.21.1-neoforge": {
+    "gg": {
+      "version_id": "uDBJlPvC",
+      "file": "NeoForgeGGTU-1.2.4+mc1.21.1.jar",
+      "sha512": "1644c649574117f64ad2e4a5209351b0e5025c2dc8a060e45e96cea0460688152f30da44226c27c0e40da4d63452007c25446d32f35403645e28ff2ac1d218b6",
+      "version": "1.2.4+mc1.21.1"
+    },
+    "sr": {
+      "version_id": "bAgFMmeo",
+      "file": "super_resolution-neoforge-1.21..1.21.1-0.9.3-alpha.1+opengl.jar",
+      "sha512": "54aac1b9e23586a6a75d4d9b2d541a9980f95209dde27a0d4b971a49f3ec3e30addf5a501082c2619f05328d5908456e678620514838efefdd45a44808b2809f",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "a24915a6f6018946eee84708f6f8fc55f3bde8b48b5c6e8df0047059ca2fae4a28939a96d069eab8e5d9136d448c506d3ca9da516fa4adde248d909ba5dc8b42"
+    }
+  },
+  "1.21.11-fabric": {
+    "gg": {
+      "version_id": "4pWajK50",
+      "file": "GGTU-5.2.4+mc1.21.11.jar",
+      "sha512": "8fa6f7a907bd4d12bc72cb9598171ff8eaa3f0e8d4fa258746ac5d43eadb22da3e8b3f7042e6af084df8487af30dbc2e6d9d6dc4b5761b9a25cfe499d8842a5a",
+      "version": "5.2.4+mc1.21.11"
+    },
+    "sr": {
+      "version_id": "1IO418Io",
+      "file": "super_resolution-fabric-1.21.11-0.9.3-alpha.1+opengl.jar",
+      "sha512": "0d9deba0de3f88c7935fabfe5f3ba388040edc33c277e053e0ce045e44d484c97756542c567561ca9cdf6dbda8b0f797ce6d61c17b72006d7ccbb2a2470639b5",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "mixinsquared": {
+      "version": "0.3.7-beta.1",
+      "sha512": "a07202677798f8dd038682a835a91d7de12b9e012871872ff2567ec435257380edc046d146a7c53cd3c5b20f38625a758867a3a8aa76eb573257a1aed04e5753"
+    }
+  },
+  "26.3-fabric": {
+    "sr": {
+      "version_id": "qLYcWtMO",
+      "file": "super_resolution-fabric-26.3-0.9.3-alpha.1+opengl.jar",
+      "sha512": "01da58ea71f98b25994daec6d9d79338f10fb75d81081f63ed79895754fc00c7d169e9a0cbc83a0f58a44d83f91511cd690d0af88f0e03ff4951acd6340bda3f",
+      "version": "0.9.3-alpha.1+opengl"
+    },
+    "gg": {
+      "version_id": "9HJVbEdk",
+      "file": "NeoGGTU-1.2.4+mc26.3.jar",
+      "sha512": "72124f858b8eb50c2d23881db93668d0722638f42672be164812c41c75c09d50b1dcfa08ec093734c2fca10f9bc50f95068ca5ee117633c28afaf8fee8ac7e64",
+      "version": "1.2.4+mc26.3"
+    }
+  }
+}
