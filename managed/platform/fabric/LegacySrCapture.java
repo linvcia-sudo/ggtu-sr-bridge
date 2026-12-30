@@ -31,7 +31,7 @@ public final class LegacySrCapture {
         if (depth == null) return false;
         if (sceneSnapshot == null || sceneSnapshot.field_1482 != main.field_1482 || sceneSnapshot.field_1481 != main.field_1481) {
             release();
-            sceneSnapshot = GpuCompat.createTarget("GGTU legacy SR scene depth", main.field_1482, main.field_1481, true);
+            sceneSnapshot = IrisWorldDepth.createDepth("GGTU legacy SR scene depth", main.field_1482, main.field_1481, true);
         }
         GpuCompat.copyDepthTexture(GpuCompat.encoder(), depth, GpuCompat.depthTexture(sceneSnapshot), main.field_1482, main.field_1481);
         usedSnapshot = true;

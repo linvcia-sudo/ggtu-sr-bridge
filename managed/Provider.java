@@ -1,8 +1,8 @@
 package ggtusr;
 
 import com.maxim.resolutionscaler.TemporalUpscalerConfig;
-import io.homo.superresolution.common.config.SuperResolutionConfig;
-import io.homo.superresolution.common.workmode.SRWorkModeManager;
+import com.maxim.resolutionscaler.compat.IrisCompat;
+import ggtusr.ui.ManagerScreen;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.*;
@@ -16,30 +16,67 @@ public enum Provider {
 
     public static Provider current() { return selected; }
 
-    private static Provider resolve() {
-        Provider choice = selected;
+    private static boolean syncing;
+    private static boolean pendingNotice;
+    private static long lastNotice;
+
+    public static Provider resolve(Provider choice) {
+        if (choice == OFF || !IrisCompat.isShaderPackInUse()) return OFF;
         if (choice != AUTO) return choice;
-        // The experimental "hack" provider can accept packs without native SR support.
-        if (BridgePlatform.HAS_SR && SRWorkModeManager.isCurrentMode(SRWorkModeManager.SHADER_COMPAT)) return SR;
+        if (BridgePlatform.HAS_SR && SrSupport.compatible()) return SR;
         return BridgePlatform.hasVira() ? VIRA : GGTU;
     }
 
-    public static void syncNativeSwitches() {
-        Provider target = resolve();
+    public static boolean active(Provider target) {
+        return switch (target) {
+            case GGTU -> TemporalUpscalerConfig.get().isUpscalingEnabled();
+            case SR -> BridgePlatform.HAS_SR && SrSupport.active();
+            case VIRA -> BridgePlatform.hasVira() && BridgePlatform.viraActive();
+            default -> false;
+        };
+    }
+
+    // Only native settings screens can request a notice. Our own writes, including
+    // reload callbacks, must never look like user attempts to disable upscaling.
+    public static boolean interceptDisable(Provider source) {
+        if (syncing || selected == OFF || !ManagerScreen.editingNativeOptions()) return false;
+        if (!(source == SR ? SrSupport.enabled() : active(source))) return false;
+        pendingNotice = true;
+        // Keep the active provider intact. Disabling and immediately restoring
+        // SR would otherwise compile the shader pack twice before showing a toast.
+        return resolve(selected) == source;
+    }
+
+    public static void syncNativeSwitches(boolean inWorld) {
+        if (syncing) return;
+        if (pendingNotice) {
+            pendingNotice = false;
+            long now = System.nanoTime();
+            if (selected != OFF && (lastNotice == 0 || now - lastNotice >= 4_000_000_000L)) {
+                ManagerScreen.showNotice();
+                lastNotice = now;
+            }
+        }
+        // A title screen has no world pipeline. Do not rewrite both configs on
+        // every disconnect or before SR has initialized its work modes.
+        if (!inWorld && selected != OFF) return;
+        syncing = true;
+        try {
+            apply(resolve(selected));
+        } finally {
+            syncing = false;
+        }
+    }
+
+    private static void apply(Provider target) {
         var ggtu = TemporalUpscalerConfig.get();
         boolean changeGgtu = ggtu.isUpscalingEnabled() != (target == GGTU);
-        boolean changeSr = BridgePlatform.HAS_SR
-                && SuperResolutionConfig.isEnableUpscaleOriginal() != (target == SR);
-
-        // Switch off the previous upscaler before calling a setter that may reload shaders.
         if (changeGgtu && target != GGTU) ggtu.setUpscalingEnabled(false);
         if (target != VIRA) BridgePlatform.syncVira(target);
-        if (changeSr && SuperResolutionConfig.setEnableUpscale(target == SR)) {
-            SuperResolutionConfig.SPEC.save();
-        }
+        if (BridgePlatform.HAS_SR) SrSupport.sync(target == SR);
         if (changeGgtu && target == GGTU) ggtu.setUpscalingEnabled(true);
         if (target == VIRA) BridgePlatform.syncVira(target);
-        if (changeGgtu) ggtu.save();
+        if (changeGgtu && ggtu.isUpscalingEnabled() == (target == GGTU)) ggtu.save();
     }
 
     public static EnumSet<Provider> available() {
@@ -56,7 +93,7 @@ public enum Provider {
                 if (available().contains(value)) return value;
             }
         } catch (IOException | IllegalArgumentException ex) {
-            System.getLogger("GGTU SR Bridge").log(System.Logger.Level.WARNING, "Cannot read " + FILE, ex);
+            System.getLogger("GGTU Render Manager").log(System.Logger.Level.WARNING, "Cannot read " + FILE, ex);
         }
         return AUTO;
     }

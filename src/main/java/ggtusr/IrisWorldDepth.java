@@ -16,6 +16,7 @@ public final class IrisWorldDepth {
     // The shader pack draws geometry in the lower-left internal viewport of the
     // full-size main depth attachment. GGTU samples depth with normalized screen UVs.
     public static RenderTarget forCapture(RenderTarget main) {
+        if (!com.maxim.resolutionscaler.compat.VersionCompat.isModLoaded("super_resolution")) return main;
         if (main.getDepthTexture() != null && SuperResolutionConfig.isEnableUpscaleOriginal()
                 && SRWorkModeManager.isCurrentMode(SRWorkModeManager.SHADER_COMPAT)) {
             int width = RenderHandlerManager.getRenderWidth();

@@ -30,7 +30,7 @@ def runtime_names(source, loader):
     return source
 
 
-def toml(mc, loader, gg, sr):
+def toml(mc, loader):
     neo = loader == "neoforge"
     result = f'''modLoader="lowcodefml"
 loaderVersion="{('[4,)' if neo else '[47,)')}"
@@ -38,14 +38,17 @@ license="All Rights Reserved"
 [[mods]]
 modId="ggtu_sr_bridge"
 version="{VERSION}"
-displayName="GGTU + Super Resolution Bridge"
+displayName="GGTU Render Manager"
 description="First-person depth alignment and upscaler selection for GGTU frame generation."
 '''
     if neo:
         result += '[[mixins]]\nconfig="ggtu_sr_bridge.mixins.json"\n'
-    for mod, version in [("minecraft", mc), ("resolutionscaler", gg), ("super_resolution", sr)]:
-        kind = 'type="required"' if neo else "mandatory=true"
-        result += f'[[dependencies.ggtu_sr_bridge]]\nmodId="{mod}"\n{kind}\nversionRange="[{version}]"\nordering="NONE"\nside="CLIENT"\n'
+    for mod in ("minecraft", "resolutionscaler", "super_resolution"):
+        optional = mod == "super_resolution"
+        kind = ('type="optional"' if optional else 'type="required"') if neo else (
+            "mandatory=false" if optional else "mandatory=true")
+        versions = f"[{mc}]" if mod == "minecraft" else "[0,)"
+        result += f'[[dependencies.ggtu_sr_bridge]]\nmodId="{mod}"\n{kind}\nversionRange="{versions}"\nordering="NONE"\nside="CLIENT"\n'
     return result
 
 
@@ -78,8 +81,6 @@ def build(a, stage):
             api.write_bytes(z.read(f"META-INF/jars/MixinSquared-{MS}.jar"))
     cp = os.pathsep.join(map(str, [a.gg, a.sr, api, a.mixin, a.minecraft]))
     subprocess.run([a.javac, "--release", str(java), "-encoding", "UTF-8", "-proc:none", "-cp", cp, "-d", str(classes), *sources], check=True)
-    gg = inputs["gg"]["version"]
-    sr = inputs["sr"]["version"]
     mixins = json.loads((common / "resources/ggtu_sr_bridge.mixins.json").read_text())
     mixins["compatibilityLevel"] = f"JAVA_{java}"
     nested = f"META-INF/jars/mixinsquared-{loader}-{MS}.jar"
@@ -98,12 +99,11 @@ def build(a, stage):
         if loader == "fabric":
             meta = json.loads((common / "resources/fabric.mod.json").read_text())
             meta.update(version=VERSION, jars=[{"file": nested}])
-            meta["depends"].update(minecraft="=" + mc, java=f">={java}", fabricloader=">=0.19.0",
-                                   resolutionscaler="=" + gg, super_resolution="=" + sr)
+            meta["depends"].update(minecraft="=" + mc, java=f">={java}", fabricloader=">=0.19.0")
             z.writestr("fabric.mod.json", json.dumps(meta, indent=2))
         else:
             name = "neoforge.mods.toml" if loader == "neoforge" else "mods.toml"
-            z.writestr("META-INF/" + name, toml(mc, loader, gg, sr))
+            z.writestr("META-INF/" + name, toml(mc, loader))
             z.writestr("META-INF/services/com.bawnorton.mixinsquared.api.MixinCanceller", "ggtusr.PresentationCanceller\n")
             dep = {"identifier": {"group": "com.github.bawnorton.mixinsquared", "artifact": "mixinsquared-" + loader},
                    "version": {"range": f"[{MS},)", "artifactVersion": MS}, "path": nested}

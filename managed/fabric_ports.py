@@ -9,7 +9,8 @@ import sys
 import tempfile
 import zipfile
 
-from build import HERE, ROOT, ICON, VERSION, allow_upstream_fabric_updates
+from ui_sources import fabric_legacy_mixin, legacy_sodium, ui_source
+from build import HERE, ROOT, ICON, VERSION, COMMON_MIXINS, allow_upstream_fabric_updates
 sys.path.insert(0, str(ROOT))
 from ports.build import runtime_names
 
@@ -23,18 +24,23 @@ def mapped_source(path, mc):
     text = path.read_text("utf-8-sig")
     oldest = mc == "1.20.1"
     vira = mc != "1.21.11"
+    if path.stem in ("EmbeddiumPage", "LegacySodiumMenuMixin"):
+        text = legacy_sodium(text, mc)
+    if path.stem == "LegacySodiumMenuMixin":
+        return fabric_legacy_mixin(text)
+    if path.stem in ("ManagerScreen", "EmbeddiumPage"):
+        return ui_source(text, mc, "fabric")
     if path.stem == "NativeSwitchesMixin" and mc == "26.2":
         text = text.replace("runTick(Z)V", "renderFrame(Z)V")
+    elif path.stem == "ShaderPauseMixin" and mc != "26.2":
+        text = text.replace("Minecraft client", "class_310 client").replace("client.level", "client.field_1687")
     elif path.stem == "NativeSwitchesMixin":
         render_args = "FJZ" if oldest else "Lnet/minecraft/class_9779;Z"
         text = text.replace("net.minecraft.client.multiplayer.ClientLevel", "net.minecraft.class_638")
-        text = text.replace("ClientLevel level", "class_638 field_1687").replace("if (level !=", "if (field_1687 !=")
+        text = text.replace("ClientLevel level", "class_638 field_1687").replace("syncNativeSwitches(level", "syncNativeSwitches(field_1687")
         text = text.replace("runTick(Z)V", "method_1523(Z)V").replace(
             "Lnet/minecraft/client/renderer/GameRenderer;render(Lnet/minecraft/client/DeltaTracker;Z)V",
             f"Lnet/minecraft/class_757;method_3192({render_args})V")
-    if path.stem == "SuperResolutionConfigMixin":
-        text = text.replace("@Mixin(value = SuperResolutionConfig.class",
-            '@org.spongepowered.asm.mixin.Pseudo\n@Mixin(targets = "io.homo.superresolution.common.config.SuperResolutionConfig"')
     if path.stem == "IrisWorldDepth":
         guard = "if (!BridgePlatform.HAS_SR) return main;"
         if vira:
@@ -42,7 +48,7 @@ def mapped_source(path, mc):
             guard = "if (viraDepth != null) return viraDepth;\n        " + guard
         if oldest:
             guard += "\n        if (LegacySrCapture.worldDepth != null) return LegacySrCapture.worldDepth;"
-        text = text.replace("forCapture(RenderTarget main) {", "forCapture(RenderTarget main) {\n        " + guard)
+        text = text.replace('if (!com.maxim.resolutionscaler.compat.VersionCompat.isModLoaded("super_resolution")) return main;', guard)
     if oldest:
         if path.stem == "MinecraftCloseMixin":
             text = text.replace("IrisWorldDepth.release();", "IrisWorldDepth.release();\n        if (ggtusr.BridgePlatform.HAS_SR) ggtusr.LegacySrCapture.release();")
@@ -50,9 +56,14 @@ def mapped_source(path, mc):
         text = text.replace(MODE_CHECK, "(BridgePlatform.HAS_IRIS && ShaderCompatHandler.isShaderPackCompatSuperResolution())")
         if path.stem == "BridgePlatform":
             text = text.replace("    private BridgePlatform()", '    public static final boolean HAS_IRIS = FabricLoader.getInstance().isModLoaded("iris");\n\n    private BridgePlatform()')
-        text = text.replace("if (changeSr && SuperResolutionConfig.setEnableUpscale(target == SR)) {",
-                            "if (changeSr) {\n            SuperResolutionConfig.setEnableUpscale(target == SR);")
+        text = text.replace("if (SuperResolutionConfig.setEnableUpscale(enable)) SuperResolutionConfig.SPEC.save();",
+                            "SuperResolutionConfig.setEnableUpscale(enable);\n        SuperResolutionConfig.SPEC.save();")
+        if path.stem == "SrNoticeMixin":
+            text = text.replace("setEnableUpscale(Z)Z", "setEnableUpscale(Z)V")
+            text = text.replace("ci.setReturnValue(false);", "ci.cancel();")
+            text = text.replace("CallbackInfoReturnable<Boolean>", "CallbackInfo").replace("CallbackInfoReturnable", "CallbackInfo")
     if path.stem == "BridgePlatform" and not vira:
+        text = text.replace("HAS_VIRA && dev.vira.ViraConfig.enabled()", "false")
         text = text.replace('FabricLoader.getInstance().isModLoaded("vira")', 'false')
         text = text.replace("if (HAS_VIRA) ViraSupport.syncEnabled(owner == Provider.VIRA);", "")
     if path.stem == "SodiumPage" and mc == "26.2":
@@ -65,8 +76,6 @@ def mapped_source(path, mc):
         if not vira:
             text = text.replace("import ggtusr.ViraSupport;", "").replace(
                 "if (BridgePlatform.hasVira()) ViraSupport.refreshSettings = SodiumPage::refreshViraSettings;", "")
-    if mc == "1.21.1" and path.stem.startswith("LegacySodium"):
-        text = text.replace("me.jellysquid.mods.sodium", "net.caffeinemc.mods.sodium")
     text = text.replace("v26_3.", "v" + mc.replace(".", "_") + ".")
     return text if mc == "26.2" or path.parent == FABRIC else runtime_names(text, "fabric")
 
@@ -84,9 +93,10 @@ def build(args, stage):
     for key, path in deps.items():
         if hashlib.sha512(path.read_bytes()).hexdigest() != lock[key]["sha512"]:
             raise ValueError(f"Unexpected {key} for {mc}")
-    sources = [HERE / "Provider.java", FABRIC / "BridgePlatform.java", HERE / "NativeSwitchesMixin.java",
+    sources = [HERE / "Provider.java", FABRIC / "BridgePlatform.java",
                ROOT / "ports/IrisWorldDepth.java"]
-    mixins = ["WorldCaptureMixin", "MinecraftCloseMixin", "NativeSwitchesMixin"]
+    sources += [HERE / (name + ".java") for name in ["ManagerScreen", "SrSupport", *COMMON_MIXINS]]
+    mixins = ["WorldCaptureMixin", "MinecraftCloseMixin", *COMMON_MIXINS]
     common = COMMON / "java/ggtusr"
     sources += [common / "mixin" / (name + ".java") for name in mixins[:2]]
     if not oldest:
@@ -98,14 +108,14 @@ def build(args, stage):
         sources += [HERE / (name + ".java") for name in ["ViraGateMixin", "ViraCaptureMixin", "ViraSupport"]]
     if mc in ("1.20.1", "1.21.1"):
         mixins += ["LegacySodiumMenuMixin"]
-        sources += [FABRIC / "LegacySodiumPage.java", FABRIC / "LegacySodiumMenuMixin.java"]
+        sources += [HERE / "EmbeddiumPage.java", HERE / "LegacySodiumMenuMixin.java"]
     if oldest:
         mixins += ["SodiumMotionWriterMixin", "LegacyViraPageMixin"]
         sources += [FABRIC / name for name in ("SodiumMotionWriterMixin.java", "SodiumMixinPlugin.java", "LegacyViraPageMixin.java")]
         mixins += ["LegacyWorldCaptureMixin", "LegacySrResolveMixin"]
         sources += [FABRIC / name for name in ("LegacyWorldCaptureMixin.java", "LegacySrResolveMixin.java", "LegacySrCapture.java")]
     for source in sources:
-        (stage / source.name).write_text(mapped_source(source, mc), "utf-8")
+        (stage / source.name.replace("EmbeddiumPage", "LegacySodiumPage")).write_text(mapped_source(source, mc), "utf-8")
     classes = stage / "classes"
     classes.mkdir()
     cp = list(map(str, deps.values())) + args.classpath_file.read_text("utf-8-sig").splitlines()
@@ -127,7 +137,7 @@ def build(args, stage):
         config["plugin"] = "ggtusr.SodiumMixinPlugin"
     else:
         meta["entrypoints"]["sodium:config_api_user"] = ["ggtusr.ui.SodiumPage"]
-    out = ROOT / "releases" / f"ggtu-sr-bridge-{VERSION}+mc{mc}-fabric.jar"
+    out = ROOT / "releases" / f"ggtu-render-manager-{VERSION}+mc{mc}-fabric.jar"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as jar:
         jar.writestr("fabric.mod.json", json.dumps(meta, indent=2))
         jar.writestr("ggtu_sr_bridge.mixins.json", json.dumps(config, indent=2))

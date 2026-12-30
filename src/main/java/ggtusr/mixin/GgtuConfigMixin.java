@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class GgtuConfigMixin {
     @Inject(method = "isUpscalingEnabled()Z", at = @At("RETURN"), cancellable = true)
     private void useExternalUpscaler(CallbackInfoReturnable<Boolean> result) {
-        if (result.getReturnValueZ() && SuperResolutionConfig.isEnableUpscaleOriginal()
+        if (result.getReturnValueZ() && com.maxim.resolutionscaler.compat.VersionCompat.isModLoaded("super_resolution")
+                && SuperResolutionConfig.isEnableUpscaleOriginal()
                 && SuperResolutionConfig.isEnableUpscale()) {
             result.setReturnValue(false);
         }

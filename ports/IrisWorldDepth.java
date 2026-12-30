@@ -13,6 +13,7 @@ public final class IrisWorldDepth {
     private IrisWorldDepth() {}
 
     public static RenderTarget forCapture(RenderTarget main) {
+        if (!com.maxim.resolutionscaler.compat.VersionCompat.isModLoaded("super_resolution")) return main;
         if (SuperResolutionConfig.isEnableUpscaleOriginal()
                 && SRWorkModeManager.isCurrentMode(SRWorkModeManager.SHADER_COMPAT)) {
             int width = RenderHandlerManager.getRenderWidth();
@@ -22,7 +23,7 @@ public final class IrisWorldDepth {
                 if (source != null) {
                     if (cropped == null || cropped.width != width || cropped.height != height) {
                         release();
-                        cropped = GpuCompat.createTarget("GGTU SR world depth", width, height, true);
+                        cropped = createDepth("GGTU SR world depth", width, height, true);
                         FrameGenerator.invalidate();
                     }
                     // Copy the lower-left world viewport before GGTU samples normalized UVs.
@@ -36,6 +37,17 @@ public final class IrisWorldDepth {
             FrameGenerator.invalidate();
         }
         return main;
+    }
+
+    // GGTU changed the declared return type from TextureTarget to RenderTarget.
+    // Resolve by parameters only, on resize, so either binary descriptor works.
+    static TextureTarget createDepth(String label, int w, int h, boolean depth) {
+        try {
+            return (TextureTarget) GpuCompat.class.getMethod("createTarget",
+                    String.class, int.class, int.class, boolean.class).invoke(null, label, w, h, depth);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Cannot allocate world depth", ex);
+        }
     }
 
     public static void release() {

@@ -1,0 +1,202 @@
+package ggtusr.ui;
+
+import com.maxim.resolutionscaler.TemporalUpscalerConfig;
+import com.maxim.resolutionscaler.client.UiTheme;
+import com.maxim.resolutionscaler.compat.IrisCompat;
+import com.maxim.resolutionscaler.compat.VersionCompat;
+import ggtusr.BridgePlatform;
+import ggtusr.Provider;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.List;
+
+/** One screen for all loaders. Keep the draft separate until Apply. */
+public final class ManagerScreen extends Screen {
+    private static final int TEXT = 0xfff2f4f3, MUTED = 0xffb0b8bb;
+    private final Screen parent;
+    private final List<Provider> modes = List.copyOf(Provider.available());
+    private final UiTheme theme = TemporalUpscalerConfig.get().getUiTheme();
+    private final int accent = switch (theme.accent().name()) {
+        case "BLUE" -> 0xff77baff;
+        case "PURPLE" -> 0xffbf9bff;
+        case "AMBER" -> 0xffffc263;
+        default -> 0xff7ae2a2;
+    };
+    private int picked = modes.indexOf(Provider.current());
+    private int previous = picked == modes.size() - 1 ? 0 : picked;
+    private int left, top, panelW, panelH, row, controlW;
+
+    private ManagerScreen(Screen parent) {
+        super(tr("ggtusr.page"));
+        this.parent = parent;
+    }
+
+    public static void open(Screen parent) {
+        VersionCompat.setScreen(Minecraft.getInstance(), new ManagerScreen(parent));
+    }
+
+    public static Screen currentScreen() {
+        return Minecraft.getInstance().screen;
+    }
+
+    public static boolean editingNativeOptions() {
+        Screen screen = currentScreen();
+        if (screen == null) return false;
+        String name = screen.getClass().getName();
+        return name.startsWith("com.maxim.resolutionscaler.") || name.startsWith("io.homo.superresolution.")
+                || name.startsWith("me.shedaniel.clothconfig2.") || name.contains(".sodium.")
+                || name.contains(".embeddium.");
+    }
+
+    public static void showNotice() {
+        var client = Minecraft.getInstance();
+        client.getToasts().addToast(SystemToast.multiline(client, new SystemToast.SystemToastId(),
+                tr("ggtusr.notice.title"), tr("ggtusr.notice")));
+    }
+
+    private static Component tr(String key) { return Component.translatable(key); }
+
+    @Override
+    public void onClose() { VersionCompat.setScreen(Minecraft.getInstance(), parent); }
+
+    private void apply() {
+        Provider.select(modes.get(picked));
+        Provider.save();
+        onClose();
+    }
+
+    private void layout() {
+        panelW = Math.min(460, width - 16);
+        panelH = Math.min(height - 16, 176 + theme.rowHeight() * 3);
+        left = (width - panelW) / 2;
+        top = (height - panelH) / 2;
+        controlW = Math.min(180, (panelW - 24) / 2);
+        row = Math.min(theme.rowHeight() + 2, (panelH - 142) / 3);
+    }
+
+    private static boolean hit(double x, double y, int l, int t, int w, int h) {
+        return x >= l && x < l + w && y >= t && y < t + h;
+    }
+
+    private void box(GuiGraphics g, int x, int y, int w, int h, int color) {
+        int r = Math.min(Math.min(theme.radius(), 9), h / 2);
+        if (h > 2 * r) g.fill(x, y + r, x + w, y + h - r, color);
+        for (int i = 0; i < r; i++) {
+            double dy = r - i - 0.5;
+            int dx = (int)Math.round(r - Math.sqrt(r * r - dy * dy));
+            g.fill(x + dx, y + i, x + w - dx, y + i + 1, color);
+            g.fill(x + dx, y + h - i - 1, x + w - dx, y + h - i, color);
+        }
+    }
+
+    private void text(GuiGraphics g, String key, int x, int y, int color) {
+        g.drawString(font, tr(key), x, y, color, false);
+    }
+
+    private int tint(int alpha) { return (accent & 0xffffff) | (alpha << 24); }
+
+    private void centered(GuiGraphics g, String key, int cx, int y, int color) {
+        text(g, key, cx - font.width(tr(key)) / 2, y, color);
+    }
+
+    private void button(GuiGraphics g, String key, int x, int y, boolean primary, int mx, int my) {
+        boolean hover = hit(mx, my, x, y, 68, 20);
+        box(g, x, y, 68, 20, primary ? tint(hover ? 255 : 215) : tint(hover ? 82 : 40));
+        centered(g, key, x + 34, y + 6, primary ? 0xff101712 : TEXT);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float delta) {
+        layout();
+        int x = left + 12, right = left + panelW - 12, bottom = top + panelH;
+        int first = top + 35, second = first + row, third = second + row;
+        g.fill(0, 0, width, height, 0x88000000);
+        box(g, left, top, panelW, panelH, (Math.max(202, theme.opacity()) << 24) | 0x0c1010);
+        box(g, left, top, panelW, panelH, tint(12));
+        centered(g, "ggtusr.page", (x + right) / 2, top + 11, TEXT);
+        boolean shaders = IrisCompat.isShaderPackInUse();
+        String shader = shaders ? "ggtusr.shaders.on" : "ggtusr.shaders.off";
+        text(g, shader, right - font.width(tr(shader)), top + 11, shaders ? accent : MUTED);
+        g.fill(x, top + 26, right, top + 27, tint(84));
+
+        Provider draft = modes.get(picked);
+        boolean enabled = draft != Provider.OFF;
+        text(g, "ggtusr.enabled", x + 6, first, TEXT);
+        String toggle = enabled ? "options.on" : "options.off";
+        text(g, toggle, right - 34 - font.width(tr(toggle)), first, MUTED);
+        box(g, right - 29, first - 2, 23, 12, enabled ? tint(225) : 0xff515759);
+        box(g, right - (enabled ? 16 : 27), first, 8, 8, TEXT);
+        if (hit(mx, my, x, first - 5, right - x, row)) box(g, right - 29, first - 2, 23, 12, 0x39ffffff);
+
+        text(g, "ggtusr.provider", x + 6, second, TEXT);
+        boolean hover = hit(mx, my, right - controlW, second - 5, controlW, row);
+        box(g, right - controlW, second - 3, controlW, 15, tint(hover ? 77 : 40));
+        text(g, "ggtusr.prev", right - controlW + 8, second, MUTED);
+        text(g, "ggtusr.next", right - 12, second, MUTED);
+        centered(g, "ggtusr.mode." + draft, right - controlW / 2, second, TEXT);
+
+        Provider current = Provider.current(), target = Provider.resolve(current);
+        String status = current == Provider.OFF ? "ggtusr.mode.OFF" : target == Provider.OFF ?
+                "ggtusr.paused" : Provider.active(target) ? "ggtusr.mode." + target : "ggtusr.waiting";
+        text(g, "ggtusr.status", x + 6, third, MUTED);
+        centered(g, status, right - controlW / 2, third, target == Provider.OFF ? MUTED : accent);
+
+        int info = third + row - 3;
+        box(g, x, info, right - x, bottom - 40 - info, 0x62000000);
+        String help = "ggtusr.help." + draft;
+        if (draft == Provider.AUTO) help += (BridgePlatform.HAS_SR ? ".sr" : "") + (BridgePlatform.hasVira() ? ".vira" : "");
+        int lineY = info + 9;
+        for (var line : font.split(tr(help), right - x - 18)) {
+            g.drawString(font, line, x + 9, lineY, TEXT, false);
+            lineY += 11;
+        }
+        text(g, "ggtusr.frames", x + 9, bottom - 58, MUTED);
+        button(g, "ggtusr.reset", x, bottom - 32, false, mx, my);
+        button(g, "gui.cancel", right - 144, bottom - 32, false, mx, my);
+        button(g, "ggtusr.apply", right - 68, bottom - 32, true, mx, my);
+    }
+
+    private void toggle() {
+        if (modes.get(picked) == Provider.OFF) picked = previous;
+        else {
+            previous = picked;
+            picked = modes.size() - 1;
+        }
+    }
+
+    private void cycle(int direction) {
+        if (modes.get(picked) != Provider.OFF) previous = picked;
+        picked = Math.floorMod(picked + direction, modes.size());
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (button != 0) return false;
+        layout();
+        int right = left + panelW - 12, by = top + panelH - 32;
+        if (hit(x, y, right - 68, by, 68, 20)) apply();
+        else if (hit(x, y, right - 144, by, 68, 20)) onClose();
+        else if (hit(x, y, left + 12, by, 68, 20)) picked = previous = 0;
+        else if (hit(x, y, left + 12, top + 30, panelW - 24, row)) toggle();
+        else if (hit(x, y, right - controlW, top + 30 + row, controlW, row))
+            cycle(x < right - controlW / 2 ? -1 : 1);
+        else return false;
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        switch (key) {
+            case 264, 262, 258 -> cycle(1);
+            case 265, 263 -> cycle(-1);
+            case 32 -> toggle();
+            case 257, 335 -> apply();
+            default -> { return super.keyPressed(key, scan, mods); }
+        }
+        return true;
+    }
+}

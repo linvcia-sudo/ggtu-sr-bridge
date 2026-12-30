@@ -15,9 +15,6 @@ abstract class NativeSwitchesMixin {
     @Inject(method = "runTick(Z)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/GameRenderer;render(Lnet/minecraft/client/DeltaTracker;Z)V"))
     private void applyUpscalerSettings(CallbackInfo ci) {
-        Provider choice = Provider.current();
-        if (level != null || (choice != Provider.AUTO && choice != Provider.SR)) {
-            Provider.syncNativeSwitches();
-        }
+        Provider.syncNativeSwitches(level != null);
     }
 }

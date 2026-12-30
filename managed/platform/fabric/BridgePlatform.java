@@ -10,6 +10,7 @@ public final class BridgePlatform {
     private BridgePlatform() {}
     public static Path configDir() { return FabricLoader.getInstance().getConfigDir(); }
     public static boolean hasVira() { return HAS_VIRA; }
+    public static boolean viraActive() { return HAS_VIRA && dev.vira.ViraConfig.enabled(); }
     public static void syncVira(Provider owner) {
         if (HAS_VIRA) ViraSupport.syncEnabled(owner == Provider.VIRA);
     }

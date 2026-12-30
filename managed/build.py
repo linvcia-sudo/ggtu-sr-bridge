@@ -5,17 +5,24 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import zipfile
+from ui_sources import legacy_sodium, ui_source
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VERSION = "1.6.3"
-ICON = "assets/ggtu_sr_bridge/icon.png"
+VERSION = "1.7.0"
+COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
+sys.path.insert(0, str(ROOT))
+from ports.build import runtime_names
+
+ICON = "assets/ggtu_sr_bridge/manager.png"
 TARGETS = {"1.20.1-forge": 17, "1.21.1-neoforge": 21, "26.3-fabric": 25}
 
 
 def allow_upstream_fabric_updates(meta):
+    meta.update(name="GGTU Render Manager", description="Shader-aware upscaling with independent GGTU frame generation.")
     meta["depends"]["resolutionscaler"] = "*"
     meta["depends"].pop("super_resolution", None)
     meta.setdefault("suggests", {})["super_resolution"] = "*"
@@ -32,6 +39,8 @@ def allow_upstream_forge_updates(meta, mod_id):
     block, count = re.subn(r'(?m)^versionRange="[^"]*"', 'versionRange="[0,)"', block)
     if not found or count != 1:
         raise ValueError(f"Missing {mod_id} version range")
+    if mod_id == "super_resolution":
+        block = block.replace("mandatory=true", "mandatory=false").replace('type="required"', 'type="optional"')
     return prefix + found + block + boundary + tail
 
 
@@ -39,17 +48,27 @@ def build(args, stage):
     target = args.target
     forge = target.endswith("-forge")
     fabric = target.endswith("-fabric")
-    files = ["Provider", "BridgePlatform", "NativeSwitchesMixin"]
-    files += ["EmbeddiumMenuMixin", "EmbeddiumPage"] if forge else [
+    neo = target.endswith("-neoforge")
+    files = ["Provider", "ManagerScreen", "SrSupport", "BridgePlatform", *COMMON_MIXINS]
+    files += ["EmbeddiumMenuMixin", "EmbeddiumPage", "StencilAccess", "WorldStencilMixin"] if forge else [
         "ViraCaptureMixin", "ViraSupport", "ViraGateMixin", "SodiumOptionAccessor", "SodiumPage"]
+    if neo:
+        files += ["EmbeddiumPage", "LegacySodiumMenuMixin"]
     for name in files:
-        folder = HERE / "platform" / target.split("-")[1] if name == "BridgePlatform" else HERE
+        folder = HERE / "platform" / target.split("-")[1] if name in ("BridgePlatform", "StencilAccess", "WorldStencilMixin") else HERE
         src = (folder / (name + ".java")).read_text("utf-8-sig")
+        if name in ("ManagerScreen", "EmbeddiumPage"):
+            src = ui_source(src, *target.split("-"))
+        if neo and name in ("EmbeddiumPage", "LegacySodiumMenuMixin"):
+            src = legacy_sodium(src, "1.21.1")
+            name = name.replace("EmbeddiumPage", "LegacySodiumPage")
+        if name == "ShaderPauseMixin" and forge:
+            src = src.replace("client.level", "client.f_91073_")
         if name == "NativeSwitchesMixin":
             if forge:
                 src = src.replace("runTick(Z)V", "m_91383_(Z)V").replace(
                     "render(Lnet/minecraft/client/DeltaTracker;Z)V", "m_109093_(FJZ)V")
-                src = src.replace("ClientLevel level;", "ClientLevel f_91073_;").replace("if (level !=", "if (f_91073_ !=")
+                src = src.replace("ClientLevel level;", "ClientLevel f_91073_;").replace("syncNativeSwitches(level", "syncNativeSwitches(f_91073_")
             elif fabric:
                 src = src.replace("runTick(Z)V", "renderFrame(Z)V").replace(
                     "render(Lnet/minecraft/client/DeltaTracker;Z)V", "render()V")
@@ -58,17 +77,19 @@ def build(args, stage):
             if fabric:
                 src = src.replace("ResourceLocation", "Identifier")
         (stage / (name + ".java")).write_text(src, "utf-8")
-    if not forge:
-        original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
-        src = original.read_text("utf-8-sig").replace("private static TextureTarget cropped;",
+    original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
+    src = original.read_text("utf-8-sig")
+    guard = "if (!BridgePlatform.HAS_SR) return main;"
+    if forge:
+        src = runtime_names(src, "forge")
+    else:
+        src = src.replace("private static TextureTarget cropped;",
             "public static RenderTarget viraDepth;\n    private static TextureTarget cropped;")
-        src = src.replace("forCapture(RenderTarget main) {", "forCapture(RenderTarget main) {\n        if (viraDepth != null) return viraDepth;\n        if (!BridgePlatform.HAS_SR) return main;")
-        (stage / "IrisWorldDepth.java").write_text(src, "utf-8")
-        # Link the frame generation compatibility mixin only when SR is present.
-        sr_mixin = ROOT / "src/main/java/ggtusr/mixin/SuperResolutionConfigMixin.java"
-        src = sr_mixin.read_text("utf-8-sig").replace("@Mixin(value = SuperResolutionConfig.class",
-            '@org.spongepowered.asm.mixin.Pseudo\n@Mixin(targets = "io.homo.superresolution.common.config.SuperResolutionConfig"')
-        (stage / sr_mixin.name).write_text(src, "utf-8")
+        guard = "if (viraDepth != null) return viraDepth;\n        " + guard
+    src = src.replace('if (!com.maxim.resolutionscaler.compat.VersionCompat.isModLoaded("super_resolution")) return main;', guard)
+    (stage / "IrisWorldDepth.java").write_text(src, "utf-8")
+    sr_mixin = ROOT / "src/main/java/ggtusr/mixin/SuperResolutionConfigMixin.java"
+    (stage / sr_mixin.name).write_text(sr_mixin.read_text("utf-8-sig"), "utf-8")
     classes = stage / "classes"
     classes.mkdir()
     cp = [str(args.base)] + args.classpath_file.read_text("utf-8-sig").splitlines()
@@ -83,8 +104,10 @@ def build(args, stage):
     mixins["minVersion"] = "0.8"
     mixins["client"].remove("GgtuConfigMixin")
     del entries["ggtusr/mixin/GgtuConfigMixin.class"]
-    mixins["client"] += ["NativeSwitchesMixin"] + (["EmbeddiumMenuMixin"] if forge else [
+    mixins["client"] += COMMON_MIXINS + (["EmbeddiumMenuMixin", "StencilAccess", "WorldStencilMixin"] if forge else [
         "ViraGateMixin", "ViraCaptureMixin", "SodiumOptionAccessor"])
+    if neo:
+        mixins["client"].append("LegacySodiumMenuMixin")
     entries["ggtu_sr_bridge.mixins.json"] = json.dumps(mixins, indent=2)
     if fabric:
         meta = json.loads(entries["fabric.mod.json"])
@@ -102,16 +125,16 @@ def build(args, stage):
         meta = meta.replace('displayName=', f'logoFile="{ICON}"\ndisplayName=')
         meta = allow_upstream_forge_updates(meta, "super_resolution")
         meta = allow_upstream_forge_updates(meta, "resolutionscaler")
-        if not forge:
-            meta = meta.replace('modId="super_resolution"\ntype="required"', 'modId="super_resolution"\ntype="optional"')
+        meta = re.sub(r'(?m)^displayName=.*', 'displayName="GGTU Render Manager"', meta)
         entries[name] = meta
         entries["pack.mcmeta"] = json.dumps({"pack": {"pack_format": 15 if forge else 34, "description": "Upscaler settings"}})
+    entries.pop("assets/ggtu_sr_bridge/icon.png", None)
     entries[ICON] = (ROOT / "src/main/resources" / ICON).read_bytes()
     for lang in ("en_us", "zh_cn"):
         entries[f"assets/ggtu_sr_bridge/lang/{lang}.json"] = (HERE / (lang+".json")).read_text("utf-8-sig")
     for f in classes.rglob("*.class"):
         entries[f.relative_to(classes).as_posix()] = f.read_bytes()
-    out = ROOT / "releases" / f"ggtu-sr-bridge-{VERSION}+mc{target}.jar"
+    out = ROOT / "releases" / f"ggtu-render-manager-{VERSION}+mc{target}.jar"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in entries.items():
             z.writestr(path, data)
@@ -122,7 +145,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--base", type=Path, required=True)
-    parser.add_argument("--classpath-file", type=Path, required=True, help="One compile-time dependency per line")
+    parser.add_argument("--classpath-file", type=Path, required=True,
+                        help="One dependency per line. On NeoForge put Sodium 0.6 before 0.8 to compile both settings APIs.")
     parser.add_argument("--javac", default="javac")
     with tempfile.TemporaryDirectory() as tmp:
         build(parser.parse_args(), Path(tmp))
