@@ -13,6 +13,7 @@ from ui_sources import legacy_sodium, ui_source
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
+FSR_VERSION = "1.8.0-alpha.1"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
 from ports.build import runtime_names
@@ -49,6 +50,10 @@ def build(args, stage):
     forge = target.endswith("-forge")
     fabric = target.endswith("-fabric")
     neo = target.endswith("-neoforge")
+    sdk = args.fsr_sdk
+    if sdk and not forge:
+        raise ValueError("FSR3 preview supports Forge 1.20.1 only")
+    version = FSR_VERSION if sdk else VERSION
     files = ["Provider", "ManagerScreen", "SrSupport", "BridgePlatform", *COMMON_MIXINS]
     files += ["EmbeddiumMenuMixin", "EmbeddiumPage", "StencilAccess", "WorldStencilMixin"] if forge else [
         "ViraCaptureMixin", "ViraSupport", "ViraGateMixin", "SodiumOptionAccessor", "SodiumPage"]
@@ -57,6 +62,8 @@ def build(args, stage):
     for name in files:
         folder = HERE / "platform" / target.split("-")[1] if name in ("BridgePlatform", "StencilAccess", "WorldStencilMixin") else HERE
         src = (folder / (name + ".java")).read_text("utf-8-sig")
+        if sdk and name == "Provider":
+            src = src.replace("HAS_FSR3 = false", "HAS_FSR3 = true")
         if name in ("ManagerScreen", "EmbeddiumPage"):
             src = ui_source(src, *target.split("-"))
         if neo and name in ("EmbeddiumPage", "LegacySodiumMenuMixin"):
@@ -77,6 +84,9 @@ def build(args, stage):
             if fabric:
                 src = src.replace("ResourceLocation", "Identifier")
         (stage / (name + ".java")).write_text(src, "utf-8")
+    if sdk:
+        for path in (HERE / "fsr3").glob("*.java"):
+            (stage / path.name).write_bytes(path.read_bytes())
     original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
     src = original.read_text("utf-8-sig")
     guard = "if (!BridgePlatform.HAS_SR) return main;"
@@ -108,6 +118,10 @@ def build(args, stage):
         "ViraGateMixin", "ViraCaptureMixin", "SodiumOptionAccessor"])
     if neo:
         mixins["client"].append("LegacySodiumMenuMixin")
+    if sdk:
+        from fsr3.shaders import shaders
+        entries.update(shaders(sdk))
+        mixins["client"] += ["FsrWorldMixin", "FsrConfigMixin", "FsrViewAccess", "FsrLifetimeMixin"]
     entries["ggtu_sr_bridge.mixins.json"] = json.dumps(mixins, indent=2)
     if fabric:
         meta = json.loads(entries["fabric.mod.json"])
@@ -121,7 +135,7 @@ def build(args, stage):
         name = "META-INF/" + ("mods.toml" if forge else "neoforge.mods.toml")
         meta = entries[name].decode()
         assert 'version="1.2.0"' in meta and f'versionRange="[{target.split("-")[0]}]"' in meta
-        meta = meta.replace('version="1.2.0"', f'version="{VERSION}"')
+        meta = meta.replace('version="1.2.0"', f'version="{version}"')
         meta = meta.replace('displayName=', f'logoFile="{ICON}"\ndisplayName=')
         meta = allow_upstream_forge_updates(meta, "super_resolution")
         meta = allow_upstream_forge_updates(meta, "resolutionscaler")
@@ -134,7 +148,7 @@ def build(args, stage):
         entries[f"assets/ggtu_sr_bridge/lang/{lang}.json"] = (HERE / (lang+".json")).read_text("utf-8-sig")
     for f in classes.rglob("*.class"):
         entries[f.relative_to(classes).as_posix()] = f.read_bytes()
-    out = ROOT / "releases" / f"ggtu-render-manager-{VERSION}+mc{target}.jar"
+    out = ROOT / "releases" / f"ggtu-render-manager-{version}+mc{target}.jar"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in entries.items():
             z.writestr(path, data)
@@ -148,5 +162,6 @@ if __name__ == "__main__":
     parser.add_argument("--classpath-file", type=Path, required=True,
                         help="One dependency per line. On NeoForge put Sodium 0.6 before 0.8 to compile both settings APIs.")
     parser.add_argument("--javac", default="javac")
+    parser.add_argument("--fsr-sdk", type=Path, help="FidelityFX SDK v1.1.4 checkout for the Forge FSR3 preview")
     with tempfile.TemporaryDirectory() as tmp:
         build(parser.parse_args(), Path(tmp))

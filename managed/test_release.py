@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from build import COMMON_MIXINS, HERE, ROOT, VERSION
 
 
-def check_jar(path, target):
+def check_jar(path, target, version=VERSION):
     mc, loader = target.split("-")
     with ZipFile(path) as jar:
         assert jar.testzip() is None
@@ -38,7 +38,7 @@ def check_jar(path, target):
                     assert dep["type"] == ("required" if required else "optional")
             icon = mod["logoFile"]
 
-        assert mod["version"] == VERSION and icon in jar.namelist()
+        assert mod["version"] == version and icon in jar.namelist()
         mixins = json.loads(jar.read("ggtu_sr_bridge.mixins.json"))["client"]
         assert set(COMMON_MIXINS).issubset(mixins)
         assert ("WorldStencilMixin" in mixins) == (loader == "forge")

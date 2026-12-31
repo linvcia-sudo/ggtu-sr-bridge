@@ -9,7 +9,16 @@ import java.nio.file.*;
 import java.util.EnumSet;
 
 public enum Provider {
-    AUTO, SR, GGTU, VIRA, OFF;
+    AUTO, SR, GGTU, FSR3, VIRA, OFF;
+
+    private static final boolean HAS_FSR3 = false; // enabled only in the Forge FSR3 build
+    private static boolean fsrReady, fsrFailed;
+
+    public static boolean wantsFsr() { return selected == FSR3 && !fsrFailed; }
+    public static void fsrStatus(boolean ready, boolean failed) {
+        fsrReady = ready;
+        fsrFailed = failed;
+    }
 
     private static final Path FILE = BridgePlatform.configDir().resolve("ggtu-sr-provider.txt");
     private static volatile Provider selected = read();
@@ -22,6 +31,7 @@ public enum Provider {
 
     public static Provider resolve(Provider choice) {
         if (choice == OFF || !IrisCompat.isShaderPackInUse()) return OFF;
+        if (choice == FSR3 && fsrFailed) return GGTU;
         if (choice != AUTO) return choice;
         if (BridgePlatform.HAS_SR && SrSupport.compatible()) return SR;
         return BridgePlatform.hasVira() ? VIRA : GGTU;
@@ -29,7 +39,8 @@ public enum Provider {
 
     public static boolean active(Provider target) {
         return switch (target) {
-            case GGTU -> TemporalUpscalerConfig.get().isUpscalingEnabled();
+            case GGTU -> !wantsFsr() && TemporalUpscalerConfig.get().isUpscalingEnabled();
+            case FSR3 -> wantsFsr() && fsrReady && TemporalUpscalerConfig.get().isUpscalingEnabled();
             case SR -> BridgePlatform.HAS_SR && SrSupport.active();
             case VIRA -> BridgePlatform.hasVira() && BridgePlatform.viraActive();
             default -> false;
@@ -40,6 +51,7 @@ public enum Provider {
     // reload callbacks, must never look like user attempts to disable upscaling.
     public static boolean interceptDisable(Provider source) {
         if (syncing || selected == OFF || !ManagerScreen.editingNativeOptions()) return false;
+        if (source == GGTU && wantsFsr()) source = FSR3;
         if (!(source == SR ? SrSupport.enabled() : active(source))) return false;
         pendingNotice = true;
         // Keep the active provider intact. Disabling and immediately restoring
@@ -70,17 +82,19 @@ public enum Provider {
 
     private static void apply(Provider target) {
         var ggtu = TemporalUpscalerConfig.get();
-        boolean changeGgtu = ggtu.isUpscalingEnabled() != (target == GGTU);
-        if (changeGgtu && target != GGTU) ggtu.setUpscalingEnabled(false);
+        boolean useGgtu = target == GGTU || target == FSR3;
+        boolean changeGgtu = ggtu.isUpscalingEnabled() != useGgtu;
+        if (changeGgtu && !useGgtu) ggtu.setUpscalingEnabled(false);
         if (target != VIRA) BridgePlatform.syncVira(target);
         if (BridgePlatform.HAS_SR) SrSupport.sync(target == SR);
-        if (changeGgtu && target == GGTU) ggtu.setUpscalingEnabled(true);
+        if (changeGgtu && useGgtu) ggtu.setUpscalingEnabled(true);
         if (target == VIRA) BridgePlatform.syncVira(target);
-        if (changeGgtu && ggtu.isUpscalingEnabled() == (target == GGTU)) ggtu.save();
+        if (changeGgtu && ggtu.isUpscalingEnabled() == useGgtu) ggtu.save();
     }
 
     public static EnumSet<Provider> available() {
         var options = EnumSet.allOf(Provider.class);
+        if (!HAS_FSR3) options.remove(FSR3);
         if (!BridgePlatform.hasVira()) options.remove(VIRA);
         if (!BridgePlatform.HAS_SR) options.remove(SR);
         return options;
@@ -115,6 +129,7 @@ public enum Provider {
 
     public static void select(Provider next) {
         if (next == selected || !available().contains(next)) return;
+        fsrStatus(false, false);
         selected = next;
     }
 }

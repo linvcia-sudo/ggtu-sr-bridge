@@ -2,6 +2,14 @@
 
 Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 使用，按光影状态切换世界超分辨率。**Super Resolution（SR）可选。** 补帧始终由 GGTU 单独控制。
 
+## Forge 1.20.1 · FSR 3.1 测试版
+
+用 [1.8.0-alpha.1](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.1) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。进入世界开启光影，在 **视频设置 → GGTU 渲染管理 → 超分来源** 手动选 **FSR 3.1**，点击「应用」。在「当前生效」确认结果。「自动」沿用原来的优先级。要恢复原算法，选 GGTU 或自动即可。
+
+FSR 3.1.4 处理光影合成后的世界画面，使用 GGTU 的投影抖动、相机矩阵、深度和可用的实体运动数据。渲染比例、锐度和补帧仍在 GGTU 里调整。选择 FSR 时管理器会关闭 SR 超分，避免同一帧重复放大。无需修改光影 ZIP，也无需 SR 专用接口。GGTU 自带的光影抗锯齿和后处理开关仍遵循你的设置。
+
+此版面向标准 OpenGL 深度和 SDR 输出，需要 OpenGL 4.5 或等效的计算着色器与直接状态访问扩展。初始化失败会记录原因并回退到 GGTU。光影自带的 TAA、景深、动态水面和透明粒子都可能影响重建，尤其是快速转动时。若有明显残影，先在同一场景切换 GGTU 对照。没有光影时仍会暂停超分。
+
 ## 安装
 
 1. 安装与当前实例匹配的 [GGTU](https://modrinth.com/mod/ggtu) 和它所需的依赖。Forge 1.20.1 还需要 [Mixin Args](https://www.curseforge.com/minecraft/mc-mods/mixin-args/files/all?gameVersionTypeId=1&page=1&pageSize=20)。
@@ -29,13 +37,22 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 
 **没有启用光影时，所有来源都暂停超分。** 重新开启光影后按之前的选择恢复。只想补帧时，在管理器里关闭「启用超分辨率」并应用，再到 GGTU 设置补帧。
 
-如果在 GGTU 或 SR 原设置页关闭受管理的超分，游戏会提示去管理器关闭。原设置页仍可调整算法、预设和锐度。旧配置继续使用 `config/ggtu-sr-provider.txt`，可选值为 `AUTO`、`GGTU`、`SR`、`VIRA`、`OFF`，移除对应模组后不可用的来源按自动模式处理。
+如果在 GGTU 或 SR 原设置页关闭受管理的超分，游戏会提示去管理器关闭。原设置页仍可调整算法、预设和锐度。旧配置继续使用 `config/ggtu-sr-provider.txt`，可选值为 `AUTO`、`GGTU`、`SR`、`VIRA`、`OFF`，Forge 测试版另支持 `FSR3`。不可用的来源按自动模式处理。
 
 ## Forge 1.20.1 的地形兼容
 
 某些模组（例如 LDLib）会为 Minecraft 主渲染目标启用模板缓冲。GGTU 切换至缩小的世界渲染目标时，Oculus 可能把新的深度纹理和旧的模板纹理挂到同一帧缓冲上，导致地形消失且日志重复报告 `GL_INVALID_FRAMEBUFFER_OPERATION`。管理器在 GGTU 创建目标时匹配主目标的模板设置。这项修复无需安装 SR，也无需移除 LDLib。
 
 ## 构建
+
+Forge FSR3 测试版额外使用 [AMD FidelityFX SDK v1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v1.1.4)（`c6efa6bf7f2027b3ec94f28578bb5965eabb9e55`）。检出该版本，将 SDK 根目录传给 `--fsr-sdk`。构建脚本展开上游 GLSL 头文件、转换纹理和图像绑定，将七个 FSR 计算阶段、运动矢量着色器和 AMD 许可一起打包。无需安装原生 SDK 或另行下载 DLL。
+
+```text
+python managed/build.py 1.20.1-forge --base <Forge基础JAR> --classpath-file <classpath.txt> --fsr-sdk <FidelityFX-SDK根目录>
+python managed/test_fsr3.py <classpath.txt>
+```
+
+测试命令使用本机 OpenGL 检查实际打包的着色器、颜色回读、历史累积、重置和尺寸切换。classpath 需包含 LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。省略测试命令的 classpath 参数可只做元数据和来源切换测试。
 
 - `managed/fabric_ports.py --help` 列出 1.20.1、1.21.1、1.21.11 和 26.2 的 Fabric 构建参数。编译须提供目标版本的运行命名空间 Minecraft 客户端、加载器库和客户端渲染依赖。classpath 文件每行一个 JAR。
 - `managed/build.py --help` 列出 1.20.1 Forge、1.21.1 NeoForge 和 26.3 Fabric 的构建参数。这些构建需要基础桥接包。Forge 和 NeoForge 基础包由 `ports/build.py` 生成，26.3 基础包由 `build.ps1` 生成。

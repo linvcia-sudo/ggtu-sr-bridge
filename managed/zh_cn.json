@@ -6,6 +6,8 @@
   "ggtusr.mode.AUTO": "自动",
   "ggtusr.mode.SR": "Super Resolution",
   "ggtusr.mode.GGTU": "GGTU",
+  "ggtusr.mode.FSR3": "FSR 3.1",
+  "ggtusr.help.FSR3": "对光影最终画面进行时域超分，无需安装 SR。比例和锐度沿用 GGTU 设置。不可用时回退到 GGTU。",
   "ggtusr.mode.VIRA": "Vira",
   "ggtusr.mode.OFF": "关闭超分",
   "ggtusr.help.AUTO": "启用光影后使用 GGTU。关闭光影时暂停超分，重新启用后自动恢复。",
