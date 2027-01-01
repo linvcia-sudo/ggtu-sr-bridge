@@ -7,7 +7,6 @@
   "ggtusr.mode.SR": "Super Resolution",
   "ggtusr.mode.GGTU": "GGTU",
   "ggtusr.mode.FSR3": "FSR 3.1",
-  "ggtusr.help.FSR3": "Temporal upscaling after shaders. Uses GGTU scale and sharpness. Falls back to GGTU if unavailable. SR optional.",
   "ggtusr.mode.VIRA": "Vira",
   "ggtusr.mode.OFF": "Off",
   "ggtusr.help.AUTO": "Use GGTU with shaders. Upscaling pauses without a shader pack and resumes when shaders return.",
@@ -30,5 +29,15 @@
   "ggtusr.enabled": "Enable upscaling",
   "ggtusr.reset": "Reset",
   "ggtusr.prev": "<",
-  "ggtusr.next": ">"
+  "ggtusr.next": ">",
+  "ggtusr.resume": "When FSR is off",
+  "ggtusr.quality": "Quality preset",
+  "ggtusr.sharpness": "Sharpness (%)",
+  "ggtusr.stabilize": "Reduce shimmer",
+  "ggtusr.fsr.exclusive": "FSR only · Shader AA and frame generation stay available",
+  "ggtusr.quality.NATIVE": "Native AA · 100%",
+  "ggtusr.quality.QUALITY": "Quality · 67%",
+  "ggtusr.quality.BALANCED": "Balanced · 59%",
+  "ggtusr.quality.PERFORMANCE": "Performance · 50%",
+  "ggtusr.quality.ULTRA": "Ultra Perf · 33%"
 }

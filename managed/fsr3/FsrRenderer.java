@@ -19,6 +19,8 @@ public final class FsrRenderer {
     private static Tex output;
     private static TexView view;
     private static int width, height, lastInput;
+    private static int inputWidth, inputHeight;
+    private static Provider.FsrOptions options;
     private static Object level;
     private static String pack;
 
@@ -46,7 +48,9 @@ public final class FsrRenderer {
         int z = ((FsrViewAccess)depth).ggtusr$textureId();
         int entity = entities instanceof FsrViewAccess access ? access.ggtusr$textureId() : 0;
         String current = IrisCompat.getCurrentShaderPackName();
-        boolean changed = !Objects.equals(pack, current) || input != lastInput || width != dw || height != dh;
+        var settings = Provider.fsr();
+        boolean changed = !Objects.equals(pack, current) || input != lastInput || width != dw || height != dh
+                || w != inputWidth || h != inputHeight || !settings.equals(options);
         if (pipeline == null) {
             pipeline = new FsrPipeline();
             pipeline.init();
@@ -74,12 +78,15 @@ public final class FsrRenderer {
         try (var state = new ComputeState()) {
             pipeline.resize(w, h, dw, dh);
             pipeline.render(input, z, entity, target, reprojection, projection, jx, jy,
-                    TemporalAccumulator.handDepthMax(), config.getJitterPoints(), reset);
+                    TemporalAccumulator.handDepthMax(), settings.quality().phases(), reset);
         }
-        FsrUpscaler.sharpen(view, dw, dh, GpuCompat.colorView(main), config.getSharpness(),
+        FsrUpscaler.sharpen(view, dw, dh, GpuCompat.colorView(main), settings.sharpness() / 100f,
                 config.getMcasTuning(), ColorGrader.paramsFor(config.getColorGrading()));
         if (changed) LOG.log(System.Logger.Level.INFO, "FSR 3.1.4 active: " + current + " " + w + "x" + h
-                + " -> " + dw + "x" + dh + ", jitter=" + jx + "," + jy);
+                + " -> " + dw + "x" + dh + ", jitter=" + jx + "," + jy + ", " + settings);
+        options = settings;
+        inputWidth = w;
+        inputHeight = h;
         pack = current;
         lastInput = input;
         Provider.fsrStatus(true, false);

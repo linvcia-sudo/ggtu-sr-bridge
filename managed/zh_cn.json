@@ -7,7 +7,6 @@
   "ggtusr.mode.SR": "Super Resolution",
   "ggtusr.mode.GGTU": "GGTU",
   "ggtusr.mode.FSR3": "FSR 3.1",
-  "ggtusr.help.FSR3": "对光影最终画面进行时域超分，无需安装 SR。比例和锐度沿用 GGTU 设置。不可用时回退到 GGTU。",
   "ggtusr.mode.VIRA": "Vira",
   "ggtusr.mode.OFF": "关闭超分",
   "ggtusr.help.AUTO": "启用光影后使用 GGTU。关闭光影时暂停超分，重新启用后自动恢复。",
@@ -30,5 +29,15 @@
   "ggtusr.enabled": "启用超分辨率",
   "ggtusr.reset": "恢复自动",
   "ggtusr.prev": "<",
-  "ggtusr.next": ">"
+  "ggtusr.next": ">",
+  "ggtusr.resume": "关闭 FSR 后使用",
+  "ggtusr.quality": "质量预设",
+  "ggtusr.sharpness": "锐度（%）",
+  "ggtusr.stabilize": "远景防闪烁",
+  "ggtusr.fsr.exclusive": "FSR 独立超分 · 保留光影抗锯齿和 GGTU 补帧",
+  "ggtusr.quality.NATIVE": "原生抗锯齿 · 100%",
+  "ggtusr.quality.QUALITY": "质量 · 67%",
+  "ggtusr.quality.BALANCED": "平衡 · 59%",
+  "ggtusr.quality.PERFORMANCE": "性能 · 50%",
+  "ggtusr.quality.ULTRA": "超级性能 · 33%"
 }

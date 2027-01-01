@@ -11,10 +11,10 @@ import java.util.EnumSet;
 public enum Provider {
     AUTO, SR, GGTU, FSR3, VIRA, OFF;
 
-    private static final boolean HAS_FSR3 = false; // enabled only in the Forge FSR3 build
+    public static final boolean HAS_FSR3 = false; // enabled only in the Forge FSR3 build
     private static boolean fsrReady, fsrFailed;
 
-    public static boolean wantsFsr() { return selected == FSR3 && !fsrFailed; }
+    public static boolean wantsFsr() { return selected == FSR3 && !fsrFailed && IrisCompat.isShaderPackInUse(); }
     public static void fsrStatus(boolean ready, boolean failed) {
         fsrReady = ready;
         fsrFailed = failed;
@@ -23,7 +23,53 @@ public enum Provider {
     private static final Path FILE = BridgePlatform.configDir().resolve("ggtu-sr-provider.txt");
     private static volatile Provider selected = read();
 
+    public enum Quality {
+        NATIVE(1), QUALITY(1.5f), BALANCED(1.7f), PERFORMANCE(2), ULTRA(3);
+        public final float scale;
+        Quality(float ratio) { scale = 1 / ratio; }
+        public int phases() { return Math.round(8 / (scale * scale)); }
+    }
+
+    public record FsrOptions(Quality quality, int sharpness, boolean stabilize, Provider resume) {
+        public static final FsrOptions DEFAULT = new FsrOptions(Quality.QUALITY, 30, true, AUTO);
+        private static final Path PATH = FILE.resolveSibling("ggtu-fsr3.txt");
+
+        private static FsrOptions read() {
+            if (!Files.isRegularFile(PATH)) return DEFAULT;
+            try {
+                var lines = Files.readAllLines(PATH);
+                if (lines.size() != 4) return DEFAULT;
+                Provider base = Provider.valueOf(lines.get(3));
+                if (!available().contains(base) || base == FSR3 || base == OFF) base = AUTO;
+                return new FsrOptions(Quality.valueOf(lines.get(0)),
+                        Math.max(0, Math.min(100, Integer.parseInt(lines.get(1)))),
+                        Boolean.parseBoolean(lines.get(2)), base);
+            } catch (IOException | IllegalArgumentException ex) {
+                return DEFAULT;
+            }
+        }
+
+        public void save() {
+            write(PATH, quality.name() + "\n" + sharpness + "\n" + stabilize + "\n" + resume.name());
+            fsr = this;
+        }
+    }
+    private static volatile FsrOptions fsr = HAS_FSR3 ? FsrOptions.read() : null;
+    public static FsrOptions fsr() { return fsr; }
+
     public static Provider current() { return selected; }
+
+    // The pack-profile tick runs before the renderer. On upgrade from alpha.1
+    // GGTU may still have its own upscaler enabled in its saved configuration.
+    public static void prepareFsr() {
+        if (selected == FSR3 && !fsrFailed && !syncing) {
+            var config = TemporalUpscalerConfig.get();
+            if (config.isUpscalingEnabled()) {
+                config.setUpscalingEnabled(false);
+                config.save();
+            }
+        }
+    }
 
     private static boolean syncing;
     private static boolean pendingNotice;
@@ -39,8 +85,8 @@ public enum Provider {
 
     public static boolean active(Provider target) {
         return switch (target) {
-            case GGTU -> !wantsFsr() && TemporalUpscalerConfig.get().isUpscalingEnabled();
-            case FSR3 -> wantsFsr() && fsrReady && TemporalUpscalerConfig.get().isUpscalingEnabled();
+            case GGTU -> TemporalUpscalerConfig.get().isUpscalingEnabled();
+            case FSR3 -> wantsFsr() && fsrReady;
             case SR -> BridgePlatform.HAS_SR && SrSupport.active();
             case VIRA -> BridgePlatform.hasVira() && BridgePlatform.viraActive();
             default -> false;
@@ -51,7 +97,6 @@ public enum Provider {
     // reload callbacks, must never look like user attempts to disable upscaling.
     public static boolean interceptDisable(Provider source) {
         if (syncing || selected == OFF || !ManagerScreen.editingNativeOptions()) return false;
-        if (source == GGTU && wantsFsr()) source = FSR3;
         if (!(source == SR ? SrSupport.enabled() : active(source))) return false;
         pendingNotice = true;
         // Keep the active provider intact. Disabling and immediately restoring
@@ -82,7 +127,7 @@ public enum Provider {
 
     private static void apply(Provider target) {
         var ggtu = TemporalUpscalerConfig.get();
-        boolean useGgtu = target == GGTU || target == FSR3;
+        boolean useGgtu = target == GGTU;
         boolean changeGgtu = ggtu.isUpscalingEnabled() != useGgtu;
         if (changeGgtu && !useGgtu) ggtu.setUpscalingEnabled(false);
         if (target != VIRA) BridgePlatform.syncVira(target);
@@ -113,15 +158,19 @@ public enum Provider {
     }
 
     public static void save() {
+        write(FILE, selected.name());
+    }
+
+    private static void write(Path path, String value) {
         try {
             Files.createDirectories(FILE.getParent());
             Path tmp = Files.createTempFile(FILE.getParent(), "ggtu-provider-", ".tmp");
             try {
-                Files.writeString(tmp, selected.name() + System.lineSeparator());
+                Files.writeString(tmp, value + System.lineSeparator());
                 try {
-                    Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 } catch (AtomicMoveNotSupportedException ex) {
-                    Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
+                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
                 }
             } finally { Files.deleteIfExists(tmp); }
         } catch (IOException ex) { throw new UncheckedIOException(ex); }

@@ -18,7 +18,7 @@ import java.util.List;
 public final class ManagerScreen extends Screen {
     private static final int TEXT = 0xfff2f4f3, MUTED = 0xffb0b8bb;
     private final Screen parent;
-    private final List<Provider> modes = List.copyOf(Provider.available());
+    private final List<Provider> modes = Provider.available().stream().filter(p -> p != Provider.FSR3).toList();
     private final UiTheme theme = TemporalUpscalerConfig.get().getUiTheme();
     private final int accent = switch (theme.accent().name()) {
         case "BLUE" -> 0xff77baff;
@@ -26,9 +26,12 @@ public final class ManagerScreen extends Screen {
         case "AMBER" -> 0xffffc263;
         default -> 0xff7ae2a2;
     };
-    private int picked = modes.indexOf(Provider.current());
-    private int previous = picked == modes.size() - 1 ? 0 : picked;
-    private int left, top, panelW, panelH, row, controlW;
+    private boolean fsr = Provider.current() == Provider.FSR3;
+    private Provider.FsrOptions draftOptions = Provider.HAS_FSR3 ? Provider.fsr() : null;
+    private int picked = modes.indexOf(fsr ? draftOptions.resume() : Provider.current());
+    private int previous = picked == modes.size() - 1
+            ? (Provider.HAS_FSR3 ? modes.indexOf(draftOptions.resume()) : 0) : picked;
+    private int left, top, panelW, panelH, row, controlW, card, focus;
 
     private ManagerScreen(Screen parent) {
         super(tr("ggtusr.page"));
@@ -64,7 +67,11 @@ public final class ManagerScreen extends Screen {
     public void onClose() { VersionCompat.setScreen(Minecraft.getInstance(), parent); }
 
     private void apply() {
-        Provider.select(modes.get(picked));
+        if (Provider.HAS_FSR3) {
+            new Provider.FsrOptions(draftOptions.quality(), draftOptions.sharpness(), draftOptions.stabilize(),
+                    modes.get(picked == modes.size() - 1 ? previous : picked)).save();
+        }
+        Provider.select(fsr ? Provider.FSR3 : modes.get(picked));
         Provider.save();
         onClose();
     }
@@ -72,10 +79,15 @@ public final class ManagerScreen extends Screen {
     private void layout() {
         panelW = Math.min(460, width - 16);
         panelH = Math.min(height - 16, 176 + theme.rowHeight() * 3);
+        if (Provider.HAS_FSR3) panelH = Math.min(height - 12, 286);
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
         controlW = Math.min(180, (panelW - 24) / 2);
         row = Math.min(theme.rowHeight() + 2, (panelH - 142) / 3);
+        if (Provider.HAS_FSR3) {
+            row = Math.min(22, (panelH - 91) / 7);
+            card = top + 35 + 3 * row;
+        }
     }
 
     private static boolean hit(double x, double y, int l, int t, int w, int h) {
@@ -132,8 +144,9 @@ public final class ManagerScreen extends Screen {
         box(g, right - (enabled ? 16 : 27), first, 8, 8, TEXT);
         if (hit(mx, my, x, first - 5, right - x, row)) box(g, right - 29, first - 2, 23, 12, 0x39ffffff);
 
-        text(g, "ggtusr.provider", x + 6, second, TEXT);
-        boolean hover = hit(mx, my, right - controlW, second - 5, controlW, row);
+        text(g, fsr ? "ggtusr.resume" : "ggtusr.provider", x + 6, second, TEXT);
+        boolean hover = hit(mx, my, right - controlW, second - 5, controlW, row)
+                || (Provider.HAS_FSR3 && focus == 0);
         box(g, right - controlW, second - 3, controlW, 15, tint(hover ? 77 : 40));
         text(g, "ggtusr.prev", right - controlW + 8, second, MUTED);
         text(g, "ggtusr.next", right - 12, second, MUTED);
@@ -145,22 +158,75 @@ public final class ManagerScreen extends Screen {
         text(g, "ggtusr.status", x + 6, third, MUTED);
         centered(g, status, right - controlW / 2, third, target == Provider.OFF ? MUTED : accent);
 
-        int info = third + row - 3;
-        box(g, x, info, right - x, bottom - 40 - info, 0x62000000);
-        String help = "ggtusr.help." + draft;
-        if (draft == Provider.AUTO) help += (BridgePlatform.HAS_SR ? ".sr" : "") + (BridgePlatform.hasVira() ? ".vira" : "");
-        int lineY = info + 9;
-        for (var line : font.split(tr(help), right - x - 18)) {
-            g.drawString(font, line, x + 9, lineY, TEXT, false);
-            lineY += 11;
+        if (Provider.HAS_FSR3) {
+            renderFsr(g, mx, my, x, right, bottom);
+        } else {
+            int info = third + row - 3;
+            box(g, x, info, right - x, bottom - 40 - info, 0x62000000);
+            String help = "ggtusr.help." + draft;
+            if (draft == Provider.AUTO) help += (BridgePlatform.HAS_SR ? ".sr" : "") + (BridgePlatform.hasVira() ? ".vira" : "");
+            int lineY = info + 9;
+            for (var line : font.split(tr(help), right - x - 18)) {
+                g.drawString(font, line, x + 9, lineY, TEXT, false);
+                lineY += 11;
+            }
+            text(g, "ggtusr.frames", x + 9, bottom - 58, MUTED);
         }
-        text(g, "ggtusr.frames", x + 9, bottom - 58, MUTED);
         button(g, "ggtusr.reset", x, bottom - 32, false, mx, my);
         button(g, "gui.cancel", right - 144, bottom - 32, false, mx, my);
         button(g, "ggtusr.apply", right - 68, bottom - 32, true, mx, my);
     }
 
+    private void renderFsr(GuiGraphics g, int mx, int my, int x, int right, int bottom) {
+        box(g, x, card, right - x, row * 4 + 8, 0x76000000);
+        for (int i = 0; i < 4; i++) {
+            int y = card + 4 + i * row;
+            int mid = right - controlW / 2;
+            boolean hover = hit(mx, my, right - controlW, y, controlW, row) || focus == i + 1;
+            int baseline = y + (row - 9) / 2;
+            String key = switch (i) {
+                case 0 -> "ggtusr.mode.FSR3";
+                case 1 -> "ggtusr.quality";
+                case 2 -> "ggtusr.sharpness";
+                default -> "ggtusr.stabilize";
+            };
+            text(g, key, x + 8, baseline, i == 0 ? accent : TEXT);
+            String value = switch (i) {
+                case 0 -> fsr ? "options.on" : "options.off";
+                case 1 -> "ggtusr.quality." + draftOptions.quality();
+                case 2 -> Integer.toString(draftOptions.sharpness());
+                default -> draftOptions.stabilize() ? "options.on" : "options.off";
+            };
+            box(g, right - controlW, y + 1, controlW - 4, row - 2, tint(hover ? 92 : 36));
+            if (i == 1 || i == 2) {
+                text(g, "ggtusr.prev", right - controlW + 7, baseline, MUTED);
+                text(g, "ggtusr.next", right - 15, baseline, MUTED);
+            }
+            centered(g, value, mid - 2, baseline, i == 0 && fsr ? accent : TEXT);
+        }
+        if (bottom - 36 - (card + 4 * row + 8) >= 15)
+            text(g, fsr ? "ggtusr.fsr.exclusive" : "ggtusr.frames", x + 6, bottom - 49, MUTED);
+    }
+
+    private void adjust(int index, int direction) {
+        if (index == 0) { cycle(direction); return; }
+        if (index == 1) {
+            fsr = !fsr;
+            if (fsr && modes.get(picked) == Provider.OFF) picked = previous;
+            return;
+        }
+        var presets = Provider.Quality.values();
+        var q = draftOptions.quality();
+        int sharp = draftOptions.sharpness();
+        boolean stable = draftOptions.stabilize();
+        if (index == 2) q = presets[Math.floorMod(q.ordinal() + direction, presets.length)];
+        if (index == 3) sharp = Math.max(0, Math.min(100, sharp + 10 * direction));
+        if (index == 4) stable = !stable;
+        draftOptions = new Provider.FsrOptions(q, sharp, stable, draftOptions.resume());
+    }
+
     private void toggle() {
+        fsr = false;
         if (modes.get(picked) == Provider.OFF) picked = previous;
         else {
             previous = picked;
@@ -170,7 +236,7 @@ public final class ManagerScreen extends Screen {
 
     private void cycle(int direction) {
         if (modes.get(picked) != Provider.OFF) previous = picked;
-        picked = Math.floorMod(picked + direction, modes.size());
+        picked = Math.floorMod(picked + direction, modes.size() - (fsr ? 1 : 0));
     }
 
     @Override
@@ -180,16 +246,33 @@ public final class ManagerScreen extends Screen {
         int right = left + panelW - 12, by = top + panelH - 32;
         if (hit(x, y, right - 68, by, 68, 20)) apply();
         else if (hit(x, y, right - 144, by, 68, 20)) onClose();
-        else if (hit(x, y, left + 12, by, 68, 20)) picked = previous = 0;
+        else if (hit(x, y, left + 12, by, 68, 20)) {
+            picked = previous = focus = 0;
+            fsr = false;
+            if (Provider.HAS_FSR3) draftOptions = Provider.FsrOptions.DEFAULT;
+        }
+        else if (Provider.HAS_FSR3 && hit(x, y, right - controlW, card + 4, controlW, 4 * row)) {
+            focus = 1 + (int)(y - card - 4) / row;
+            adjust(focus, x < right - controlW / 2 ? -1 : 1);
+        }
         else if (hit(x, y, left + 12, top + 30, panelW - 24, row)) toggle();
-        else if (hit(x, y, right - controlW, top + 30 + row, controlW, row))
+        else if (hit(x, y, right - controlW, top + 30 + row, controlW, row)) {
+            focus = 0;
             cycle(x < right - controlW / 2 ? -1 : 1);
+        }
         else return false;
         return true;
     }
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (Provider.HAS_FSR3) {
+            if (key == 264 || key == 265 || key == 258) {
+                focus = Math.floorMod(focus + (key == 265 ? -1 : 1), 5);
+                return true;
+            }
+            if (key == 262 || key == 263) { adjust(focus, key == 262 ? 1 : -1); return true; }
+        }
         switch (key) {
             case 264, 262, 258 -> cycle(1);
             case 265, 263 -> cycle(-1);
