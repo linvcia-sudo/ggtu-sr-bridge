@@ -5,6 +5,7 @@ layout(binding=0) uniform sampler2D color;
 layout(binding=1) uniform sampler2D depth;
 layout(binding=2) uniform sampler2D entities;
 layout(binding=3) uniform sampler2D previous;
+layout(binding=4) uniform sampler2D previousInput;
 layout(binding=0, rg16f) writeonly uniform image2D motion;
 layout(binding=1, rgba16f) writeonly uniform image2D linearColor;
 layout(binding=2, r8) writeonly uniform image2D reactive;
@@ -13,6 +14,62 @@ layout(location=4) uniform vec2 sampleOffset;
 layout(location=5) uniform float handLimit;
 layout(location=6) uniform bool hasEntities;
 layout(location=7) uniform bool reset;
+layout(location=8) uniform vec2 projectionZ;
+layout(location=9) uniform bool stabilize;
+layout(location=10) uniform float historyLimit;
+
+// Interpolate along the surface with a 1D Catmull-Rom filter. Repeated
+// bilinear sampling during a strafe otherwise smears resolvable stripes.
+vec3 alongSurface(vec2 uv, vec2 size, vec2 grad, vec4 old) {
+    vec2 axis = abs(grad.y) >= abs(grad.x) ? vec2(1,0) : vec2(0,1);
+    float t = fract(dot(uv * size - 0.5, axis));
+    float k = 0.5 * t * (1.0 - t);
+    if (k < 0.002) return old.rgb;
+    vec4 left = textureLod(previousInput, uv - axis / size, 0.0);
+    vec4 right = textureLod(previousInput, uv + axis / size, 0.0);
+    if (max(abs(left.a - old.a), abs(right.a - old.a)) > old.a * 0.025) return old.rgb;
+    return clamp(old.rgb + k * (2.0 * old.rgb - left.rgb - right.rgb), 0.0, 1.0);
+}
+
+// Device depth is affine on a plane. A large, consistent slope means one
+// raster sample can skip several blocks. Reject silhouettes and depth steps.
+float stabilizeSurface(ivec2 p, ivec2 size, float z, float invZ, vec2 mv, float w, inout vec3 radiance) {
+    if (any(lessThan(p, ivec2(1))) || any(greaterThanEqual(p, size - 1))) return 0.0;
+    vec2 a = z - vec2(texelFetchOffset(depth, p, 0, ivec2(-1,0)).r,
+                      texelFetchOffset(depth, p, 0, ivec2(0,-1)).r);
+    vec2 b = vec2(texelFetchOffset(depth, p, 0, ivec2(1,0)).r,
+                  texelFetchOffset(depth, p, 0, ivec2(0,1)).r) - z;
+    vec2 grad = (a + b) / projectionZ.y;
+    float slope = max(abs(grad.x), abs(grad.y));
+    float footprint = slope / (invZ * invZ);
+    if (footprint <= 1.0 || length(a - b) > 0.12 * length(a + b) + 0.0000005) return 0.0;
+
+    // Store reciprocal depth at the pixel centre, independent of the current
+    // jitter. FSR reads RGB only. The extra history is one render-size texture.
+    float centreInvZ = invZ - dot(grad, sampleOffset);
+    if (centreInvZ <= 0.0) return 0.0;
+    vec2 prevUV = (vec2(p) + 0.5) / vec2(size) + mv;
+    if (!reset && w > 0.0 && all(greaterThan(prevUV, vec2(0))) && all(lessThan(prevUV, vec2(1)))) {
+        vec4 old = textureLod(previousInput, prevUV, 0.0);
+        float error = abs(old.a * w - centreInvZ) / centreInvZ;
+        float speed = length(mv * vec2(size));
+        float trust = (1.0 - smoothstep(0.01, 0.035, error)) * (1.0 - smoothstep(4.0, 14.0, speed));
+        float weight = min(historyLimit, mix(0.96, 0.82, smoothstep(0.2, 3.0, speed)));
+        if (trust > 0.0)
+            radiance = mix(radiance, alongSurface(prevUV, vec2(size), grad, old),
+                           weight * trust * smoothstep(1.0, 3.5, footprint));
+    }
+    return centreInvZ;
+}
+
+// A subpixel shift across a resolved edge is not an animated surface.
+// Retain FSR history only within the colour range at the same depth.
+void includeNeighbour(ivec2 q, float z, inout vec3 lo, inout vec3 hi) {
+    if (abs(texelFetch(depth, q, 0).r - z) > 0.025 * (1.0 - z)) return;
+    vec3 c = texelFetch(color, q, 0).rgb;
+    lo = min(lo, c);
+    hi = max(hi, c);
+}
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -23,19 +80,39 @@ void main() {
     vec3 rgb = texelFetch(color, p, 0).rgb;
     vec4 clip = reprojection * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0);
     bool hand = z < handLimit;
+    bool entity = false;
     vec2 mv = hand || reset || clip.w <= 0.00001 ? vec2(0) : clip.xy / clip.w * 0.5 + 0.5 - uv;
-    if (hasEntities && !reset && !hand) {
+    if (hasEntities && !hand) {
         // GGTU encodes current-minus-previous UV in two big-endian pairs.
         vec4 bytes = round(texelFetch(entities, p, 0) * 255.0);
-        if (mod(bytes.g, 2.0) == 1.0)
+        entity = mod(bytes.g, 2.0) == 1.0;
+        if (entity && !reset)
             mv = (0.5 - (bytes.rb * 256.0 + bytes.ga) / 65535.0) * 0.5;
     }
     mv = clamp(mv, vec2(-1), vec2(1));
+    vec3 radiance = rgb * rgb;
+    float surface = 0.0;
+    float invZ = (2.0 * z - 1.0 + projectionZ.x) / projectionZ.y;
+    bool distant = stabilize && !hand && !entity && z < 1.0 && invZ > 0.0 && invZ < 0.05;
+    if (distant) {
+        surface = stabilizeSurface(p, size, z, invZ, mv, clip.w, radiance);
+        if (surface > 0.0) rgb = sqrt(radiance);
+    }
     // Post effects, animated surfaces and hands can move independently of depth.
     vec3 old = sqrt(max(textureLod(previous, uv + mv, 0).rgb, vec3(0)));
     float change = length(old - rgb);
     float mask = smoothstep(0.16, 0.62, change) * 0.82;
+    if (distant && surface == 0.0 && change > 0.16) {
+        vec3 lo = rgb, hi = rgb;
+        includeNeighbour(ivec2(max(p.x - 1, 0), p.y), z, lo, hi);
+        includeNeighbour(ivec2(min(p.x + 1, size.x - 1), p.y), z, lo, hi);
+        includeNeighbour(ivec2(p.x, max(p.y - 1, 0)), z, lo, hi);
+        includeNeighbour(ivec2(p.x, min(p.y + 1, size.y - 1)), z, lo, hi);
+        float residual = length(old - clamp(old, lo, hi));
+        float speed = length(mv * vec2(size));
+        mask *= mix(0.05, 1.0, max(smoothstep(0.04, 0.25, residual), smoothstep(0.3, 1.5, speed)));
+    }
     imageStore(motion, p, vec4(mv, 0, 0));
-    imageStore(linearColor, p, vec4(rgb * rgb, 1));
+    imageStore(linearColor, p, vec4(radiance, surface));
     imageStore(reactive, p, vec4(reset ? 0.0 : max(hand ? 0.45 : 0.0, mask)));
 }

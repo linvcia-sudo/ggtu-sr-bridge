@@ -76,7 +76,9 @@ def compile_fixtures(folder, jar, sr, legacy):
     """)
     stub("com.maxim.resolutionscaler.compat.IrisCompat", """
         public static boolean shaders;
+        public static int reloads;
         public static boolean isShaderPackInUse() { return shaders; }
+        public static void reloadShaderpack() { reloads++; }
     """)
     stub("com.maxim.resolutionscaler.TemporalUpscalerConfig", """
         static final TemporalUpscalerConfig config = new TemporalUpscalerConfig();

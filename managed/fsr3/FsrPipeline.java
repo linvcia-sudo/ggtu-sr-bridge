@@ -17,7 +17,7 @@ final class FsrPipeline implements AutoCloseable {
     private final float[] matrix = new float[16];
     private int point, linear, mip, frameBuffer, spdBuffer;
     private int motionPass, prepare, luminance, pyramid, shading, reactivity, instability, accumulate;
-    private int motion, color, reactive, velocity, depth, nearest, far, halfFar, change, masks;
+    private int motion, color, priorColor, reactive, velocity, depth, nearest, far, halfFar, change, masks;
     private int locks, unstable, mips, counter, info, zero;
     private int[] luma, accumulation, history, lumaHistory;
     private int width, height, displayWidth, displayHeight, frame;
@@ -86,8 +86,9 @@ final class FsrPipeline implements AutoCloseable {
         return new int[]{texture(format, w, h, 1), texture(format, w, h, 1)};
     }
 
-    void resize(int w, int h, int dw, int dh) {
-        if (w == width && h == height && dw == displayWidth && dh == displayHeight) return;
+    void resize(int w, int h, int dw, int dh, boolean stabilize) {
+        if (w == width && h == height && dw == displayWidth && dh == displayHeight
+                && stabilize == (priorColor != 0)) return;
         releaseTextures();
         width = w;
         height = h;
@@ -95,6 +96,7 @@ final class FsrPipeline implements AutoCloseable {
         displayHeight = dh;
         motion = texture(GL_RG16F);
         color = texture(GL_RGBA16F);
+        priorColor = stabilize ? texture(GL_RGBA16F) : 0;
         reactive = texture(GL_R8);
         velocity = texture(GL_RG16F);
         depth = texture(GL_R32F);
@@ -188,12 +190,18 @@ final class FsrPipeline implements AutoCloseable {
         glClearTexImage(nearest, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, new int[]{Float.floatToRawIntBits(1)});
         parameters(proj, x, y, phases, reset ? 1f/60 : dt);
 
-        begin(motionPass, input, z, entity == 0 ? zero : entity, history[prev]);
+        begin(motionPass, input, z, entity == 0 ? zero : entity, history[prev],
+                priorColor == 0 ? zero : priorColor);
         glUniformMatrix4fv(0, false, transform.get(matrix));
         glUniform2f(4, x, y);
         glUniform1f(5, hand);
         glUniform1i(6, entity == 0 ? 0 : 1);
         glUniform1i(7, reset ? 1 : 0);
+        glUniform2f(8, proj.m22(), proj.m32());
+        glUniform1i(9, priorColor == 0 ? 0 : 1);
+        // Converge quickly after a cut, and limit the lifetime in real time
+        // so a low rendering rate doesn't leave a long trail.
+        glUniform1f(10, Math.min(frame / (frame + 1f), (float)Math.exp(-3.5f * dt)));
         image(0, motion, GL_RG16F);
         image(1, color, GL_RGBA16F);
         image(2, reactive, GL_R8);
@@ -240,6 +248,11 @@ final class FsrPipeline implements AutoCloseable {
         image(1, output, GL_RGBA8);
         image(2, locks, GL_R8);
         dispatch(displayWidth, displayHeight, 8);
+        if (priorColor != 0) {
+            int tmp = priorColor;
+            priorColor = color;
+            color = tmp;
+        }
         frame++;
     }
 

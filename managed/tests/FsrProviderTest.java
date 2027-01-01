@@ -2,10 +2,64 @@ package ggtusr;
 
 import com.maxim.resolutionscaler.TemporalUpscalerConfig;
 import com.maxim.resolutionscaler.compat.IrisCompat;
+import ggtusr.fsr3.FsrPack;
 import java.nio.file.*;
 import static ggtusr.Provider.*;
 
 public final class FsrProviderTest {
+    private static void checkPack() {
+        String original = "#define TAAU_FXAA_PostPass\n#define indirectResReduction 4\n"
+                + "#define taaEnabled\n#define ResolutionScale 0.75\n"
+                + "#ifndef taaEnabled\n#undef ResolutionScale\n#define ResolutionScale (1.0)\n#endif\n"
+                + "vec4 p = diag4(gl_ProjectionMatrix);\n";
+        String off = original.replace("#define taaEnabled", "//#define taaEnabled");
+        String unrelated = "#define taaEnabled\n";
+        String legacy = original.replace("#undef ResolutionScale", "");
+        FsrPack.beginLoad();
+        assert FsrPack.preprocess(unrelated) == unrelated;
+        String generic = "#define TAA\n#define FXAA\n";
+        String bsl = "TAA_MODE TAA_SELECTIVE RETRO_FILTER_DEPTH\n" + generic;
+        String photon = "TAAU_RENDER_SCALE BLOOM_UPSAMPLING_FILTER DEBUG_VIEW_HISTOGRAM\n" + generic;
+        String scaled = photon + "#define TAAU\n";
+        String ambiguous = bsl + generic;
+        String complementary = "TAA_MOVEMENT_IMPROVEMENT_FILTER SSAO_QUALI_DEFINE\n  #define TAA_DEFINE -1 // auto\r\n";
+        assert FsrPack.preprocess(generic) == generic;
+        assert FsrPack.preprocess(scaled) == scaled;
+        assert FsrPack.preprocess(ambiguous) == ambiguous;
+        assert FsrPack.preprocess(complementary).contains("#define TAA_DEFINE 0");
+        for (String example : new String[]{bsl, photon}) {
+            String result = FsrPack.preprocess(example);
+            assert !result.contains("#define TAA") && result.contains("#define FXAA");
+        }
+        FsrPack.beginLoad();
+        assert FsrPack.preprocess(legacy) == legacy;
+        assert !FsrPack.useViewJitter();
+        assert FsrPack.preprocess(off) == off;
+        assert FsrPack.useViewJitter();
+        String patched = FsrPack.preprocess(original);
+        assert !patched.contains("#define taaEnabled") && patched.contains("#ifndef taaEnabled");
+        assert FsrPack.preprocess(patched).equals(patched);
+        FsrPack.sync();
+        assert IrisCompat.reloads == 0;
+        select(OFF);
+        FsrPack.sync();
+        FsrPack.sync();
+        assert IrisCompat.reloads == 1 && !FsrPack.useViewJitter();
+        FsrPack.beginLoad();
+        assert FsrPack.preprocess(original) == original;
+        select(FSR3);
+        FsrPack.sync();
+        assert IrisCompat.reloads == 2;
+        FsrPack.beginLoad();
+        assert FsrPack.preprocess(original).equals(patched);
+        fsrStatus(false, true);
+        FsrPack.sync();
+        assert IrisCompat.reloads == 3 && FsrPack.preprocess(original) == original;
+        fsrStatus(false, false);
+        FsrPack.beginLoad();
+        assert !FsrPack.useViewJitter();
+    }
+
     public static void main(String[] args) throws Exception {
         var config = TemporalUpscalerConfig.get();
         Files.writeString(Path.of("ggtu-sr-provider.txt"), "FSR3");
@@ -16,6 +70,7 @@ public final class FsrProviderTest {
         new FsrOptions(Quality.BALANCED, 40, false, GGTU).save();
         assert Files.readAllLines(Path.of("ggtu-fsr3.txt")).equals(java.util.List.of("BALANCED","40","false","GGTU"));
         IrisCompat.shaders = true;
+        checkPack();
         syncNativeSwitches(true);
         assert !active(SR) && !config.isUpscalingEnabled() && !active(FSR3);
         fsrStatus(true, false);

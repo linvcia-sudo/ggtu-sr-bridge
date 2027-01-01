@@ -13,7 +13,7 @@ from ui_sources import legacy_sodium, ui_source
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
-FSR_VERSION = "1.8.0-alpha.3"
+FSR_VERSION = "1.8.0-alpha.4"
 FRAMEGEN = HERE / "platform" / "forge" / "framegen"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
@@ -123,8 +123,9 @@ def build(args, stage):
         from fsr3.shaders import shaders
         entries.update(shaders(sdk))
         entries["assets/ggtu_sr_bridge/shaders/transmission.glsl"] = (FRAMEGEN / "transmission.glsl").read_bytes()
-        mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin"]
+        mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin", "LegacyTextureMixin"]
         mixins["client"] += ["FsrWorldMixin", "FsrConfigMixin", "FsrViewAccess", "FsrLifetimeMixin", "FsrMotionMixin"]
+        mixins["client"] += ["FsrPackLoadMixin", "FsrPackSourceMixin"]
     entries["ggtu_sr_bridge.mixins.json"] = json.dumps(mixins, indent=2)
     if fabric:
         meta = json.loads(entries["fabric.mod.json"])

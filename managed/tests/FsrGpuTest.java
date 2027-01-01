@@ -30,7 +30,7 @@ public final class FsrGpuTest {
         glTextureSubImage2D(color,0,0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.flip());
         glClearTexImage(depth, 0, GL_DEPTH_COMPONENT, GL_FLOAT, new float[]{0.985f});
         var projection = new Matrix4f().perspective(1.2f, (float)w/h, 0.05f, 512);
-        fsr.resize(w,h,w*2,h*2);
+        fsr.resize(w,h,w*2,h*2,true);
         float[][] samples = new float[3][16*16];
         for (int i=0; i<=9; i++) {
             try (var state = new ComputeState()) {
@@ -46,6 +46,51 @@ public final class FsrGpuTest {
         if (java.util.Arrays.equals(samples[0], samples[1]) || !java.util.Arrays.equals(samples[0], samples[2]))
             throw new AssertionError("Temporal history missing or reset failed");
         System.out.println("Temporal accumulation and history reset OK");
+        glDeleteTextures(color);
+        glDeleteTextures(depth);
+        glDeleteTextures(output);
+    }
+
+    // One input pixel spans several blocks on a nearly edge-on floor.
+    // A cycling sample on that plane should settle, while the nearby patch
+    // with the same colour changes must still respond. Read the FSR output.
+    private static void grazingCheck(FsrPipeline fsr) {
+        int w = 320, h = 180;
+        int color = texture(GL_RGBA8, w, h);
+        int depth = texture(GL_DEPTH_COMPONENT32F, w, h);
+        int output = texture(GL_RGBA8, 2*w, 2*h);
+        var proj = new Matrix4f().perspective(1.2f, (float)w/h, 0.05f, 512);
+        float[] z = new float[w*h], sample = new float[1];
+        float[][] variation = new float[2][2];
+        for (int pass = 0; pass < 2; pass++) {
+            fsr.resize(w, h, 2*w, 2*h, pass == 1);
+            float[] last = new float[2];
+            for (int i=0; i<48; i++) {
+                float jitter = i%2==0 ? 0.1f : -0.1f;
+                float v = i%2==0 ? 0.95f : 0.12f;
+                for (int y=0; y<h; y++) {
+                    float inv = Math.max(1f/450, 1f/72 - (y - h/2 + jitter) / 800);
+                    for (int x=0; x<w; x++)
+                        z[y*w+x] = (1 - proj.m22() + proj.m32() * (x<w/2 ? inv : 0.2f)) * 0.5f;
+                }
+                glTextureSubImage2D(depth,0,0,0,w,h,GL_DEPTH_COMPONENT,GL_FLOAT,z);
+                glClearTexImage(color,0,GL_RGBA,GL_FLOAT,new float[]{v,v,v,1});
+                try (var state = new ComputeState()) {
+                    fsr.render(color, depth, 0, output, new Matrix4f(), proj, 0, jitter, 0.7f, 32, i==0);
+                }
+                glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+                for (int j=0; j<2; j++) {
+                    glGetTextureSubImage(output,0,w/2+j*w,h,0,1,1,1,GL_RED,GL_FLOAT,sample);
+                    if (i>=16) variation[pass][j] += Math.abs(sample[0] - last[j])/32;
+                    last[j] = sample[0];
+                }
+            }
+        }
+        check("grazing");
+        System.out.println("Far/near mean absolute change, off/on: " + java.util.Arrays.deepToString(variation));
+        if (!(variation[0][0] > 0.15f && variation[1][0] < variation[0][0]*0.3f
+                && Math.abs(variation[1][1] - variation[0][1]) < 0.02f))
+            throw new AssertionError("Unexpected grazing-angle response");
         glDeleteTextures(color);
         glDeleteTextures(depth);
         glDeleteTextures(output);
@@ -76,7 +121,7 @@ public final class FsrGpuTest {
                 glBindTextureUnit(7, depth);
                 glActiveTexture(GL_TEXTURE6);
                 var projection = new Matrix4f().perspective(1.2f, (float)w/h, 0.05f, 512);
-                fsr.resize(w,h,640,360);
+                fsr.resize(w,h,640,360,w!=427);
                 check("resize");
                 for (int i=0; i<12; i++) {
                     try (var state = new ComputeState()) {
@@ -105,6 +150,7 @@ public final class FsrGpuTest {
                 System.out.println(w+"x"+h+" -> 640x360 OK");
             }
             temporalCheck(fsr);
+            grazingCheck(fsr);
             FrameShaderTest.run();
             check("HUD");
         } finally { glfwTerminate(); }

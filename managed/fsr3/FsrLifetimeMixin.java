@@ -1,6 +1,7 @@
 package ggtusr.mixin;
 
 import ggtusr.fsr3.FsrRenderer;
+import ggtusr.fsr3.FsrPack;
 import ggtusr.Provider;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +14,7 @@ abstract class FsrLifetimeMixin {
     @Inject(method = "m_91383_(Z)V", at = @At("HEAD"))
     private void checkFsrLifetime(CallbackInfo ci) {
         Provider.prepareFsr();
+        if (((Minecraft)(Object)this).f_91073_ != null) FsrPack.sync();
         FsrRenderer.beginFrame(((Minecraft)(Object)this).f_91073_);
     }
 

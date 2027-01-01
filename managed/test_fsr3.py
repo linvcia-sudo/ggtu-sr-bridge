@@ -1,4 +1,5 @@
 """Check only the Forge preview. Optionally exercise its actual shaders on a local GPU."""
+import json
 import os
 import subprocess
 import sys
@@ -18,6 +19,9 @@ def main():
     check_jar(jar, target, FSR_VERSION)
     with ZipFile(jar) as archive:
         assert "META-INF/LICENSE-FidelityFX.txt" in archive.namelist()
+        mixins = json.loads(archive.read("ggtu_sr_bridge.mixins.json"))["client"]
+        assert {"FsrPackLoadMixin", "FsrPackSourceMixin", "FsrConfigMixin", "FsrWorldMixin",
+                "FsrLifetimeMixin", "LegacyTextureMixin", "FrameDepthMixin", "FrameShaderMixin"}.issubset(mixins)
         for name in (*PASSES, "motion"):
             src = archive.read(PREFIX + name + ".comp")
             assert b"#version 450 core" in src and b"#include " not in src

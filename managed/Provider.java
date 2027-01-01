@@ -12,9 +12,11 @@ public enum Provider {
     AUTO, SR, GGTU, FSR3, VIRA, OFF;
 
     public static final boolean HAS_FSR3 = false; // enabled only in the Forge FSR3 build
-    private static boolean fsrReady, fsrFailed;
+    private static volatile boolean fsrReady, fsrFailed;
 
-    public static boolean wantsFsr() { return selected == FSR3 && !fsrFailed && IrisCompat.isShaderPackInUse(); }
+    // Oculus preprocesses programs before its pipeline is marked active.
+    public static boolean fsrSelected() { return selected == FSR3 && !fsrFailed; }
+    public static boolean wantsFsr() { return fsrSelected() && IrisCompat.isShaderPackInUse(); }
     public static void fsrStatus(boolean ready, boolean failed) {
         fsrReady = ready;
         fsrFailed = failed;

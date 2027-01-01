@@ -23,6 +23,7 @@ public final class FsrRenderer {
     private static Provider.FsrOptions options;
     private static Object level;
     private static String pack;
+    private static int packGeneration;
 
     private FsrRenderer() {}
 
@@ -49,7 +50,8 @@ public final class FsrRenderer {
         int entity = entities instanceof FsrViewAccess access ? access.ggtusr$textureId() : 0;
         String current = IrisCompat.getCurrentShaderPackName();
         var settings = Provider.fsr();
-        boolean changed = !Objects.equals(pack, current) || input != lastInput || width != dw || height != dh
+        boolean changed = packGeneration != FsrPack.generation || !Objects.equals(pack, current)
+                || input != lastInput || width != dw || height != dh
                 || w != inputWidth || h != inputHeight || !settings.equals(options);
         if (pipeline == null) {
             pipeline = new FsrPipeline();
@@ -76,7 +78,7 @@ public final class FsrRenderer {
         if (reset) reprojection.identity();
         else reprojection.set(previous).translate(dx, dy, dz).mul(inverse);
         try (var state = new ComputeState()) {
-            pipeline.resize(w, h, dw, dh);
+            pipeline.resize(w, h, dw, dh, settings.stabilize());
             pipeline.render(input, z, entity, target, reprojection, projection, jx, jy,
                     TemporalAccumulator.handDepthMax(), settings.quality().phases(), reset);
         }
@@ -88,6 +90,7 @@ public final class FsrRenderer {
         inputWidth = w;
         inputHeight = h;
         pack = current;
+        packGeneration = FsrPack.generation;
         lastInput = input;
         Provider.fsrStatus(true, false);
     }
