@@ -41,6 +41,15 @@ def check_jar(path, target):
         assert mod["version"] == VERSION and icon in jar.namelist()
         mixins = json.loads(jar.read("ggtu_sr_bridge.mixins.json"))["client"]
         assert set(COMMON_MIXINS).issubset(mixins)
+        legacy = mc in ("1.20.1", "1.21.1")
+        layer = "TranslucentLayerMixin" if legacy else "PearlLayerMixin" if mc == "26.3" else "GroupedLayerMixin"
+        shader = "FrameShaderMixin" if legacy else "ManagedShaderMixin"
+        assert {"FrameBeginMixin", "FrameDepthMixin", layer, shader}.issubset(mixins)
+        assert ("LegacyTextureMixin" in mixins) == legacy
+        assert ("ModernTextureMixin" in mixins) == (mc in ("1.21.11", "26.2"))
+        assert "ggtusr/framegen/OpaqueDepth.class" in jar.namelist()
+        assert b"bridgeTransmission" in jar.read("assets/ggtu_sr_bridge/shaders/transmission.glsl")
+        assert not any(name.startswith(("bridgeqa/", "com/maxim/", "io/homo/")) for name in jar.namelist())
         assert ("WorldStencilMixin" in mixins) == (loader == "forge")
         if mc in ("1.20.1", "1.21.1") and loader != "forge":
             assert "LegacySodiumMenuMixin" in mixins and "ggtusr/ui/LegacySodiumPage.class" in jar.namelist()

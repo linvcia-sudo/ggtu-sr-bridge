@@ -31,6 +31,12 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 
 如果在 GGTU 或 SR 原设置页关闭受管理的超分，游戏会提示去管理器关闭。原设置页仍可调整算法、预设和锐度。旧配置继续使用 `config/ggtu-sr-provider.txt`，可选值为 `AUTO`、`GGTU`、`SR`、`VIRA`、`OFF`，移除对应模组后不可用的来源按自动模式处理。
 
+## 透过玻璃和半透明界面看世界
+
+从 1.7.1 起，所有版本会自动处理 GGTU 补帧中的两类抖动。质量模式在绘制半透明地形前保存背景深度，避免贴近玻璃时把远景按玻璃的距离移动。质量和简单模式都会识别半透明界面，保留文字和边框的位置，让透出的场景跟随镜头移动。无需安装 SR 或启用超分。
+
+修复只在运行时生效。遇到无法识别的 GGTU 着色器布局时保留原来的着色器。光影中的折射、反射和动态模糊仍可能影响透过玻璃看到的画面。
+
 ## Forge 1.20.1 的地形兼容
 
 某些模组（例如 LDLib）会为 Minecraft 主渲染目标启用模板缓冲。GGTU 切换至缩小的世界渲染目标时，Oculus 可能把新的深度纹理和旧的模板纹理挂到同一帧缓冲上，导致地形消失且日志重复报告 `GL_INVALID_FRAMEBUFFER_OPERATION`。管理器在 GGTU 创建目标时匹配主目标的模板设置。这项修复无需安装 SR，也无需移除 LDLib。
@@ -42,3 +48,4 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 - 1.21.1 的 Fabric 和 NeoForge 构建都兼容两代 Sodium 设置接口。编译时把 Sodium 0.6 放在 0.8 前面，游戏里只装一个匹配的版本。
 - [上游构件清单](ports/upstream.json) 记录构建用的模组版本和 SHA-512，安装时按实际运行兼容性选择上游小版本。
 - 构建全部版本后，用 Python 3.11+ 和 JDK 25 运行 `python managed/test_release.py`。它检查 JAR 元数据，并用模拟的外部接口测试实际打包的超分切换逻辑。帧缓冲和界面效果需要进入游戏验证。
+- 在支持 OpenGL 4.5 的机器上，用 `python managed/test_framegen.py <上游模组目录> <classpath文件>` 编译各版本的三段补帧着色器并测试半透明面板。目录内的 GGTU 文件名与上游清单一致，classpath 文件需包含 LWJGL、GLFW、OpenGL 及本机原生库。

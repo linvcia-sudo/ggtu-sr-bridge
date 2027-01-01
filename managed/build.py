@@ -9,10 +9,11 @@ import sys
 import tempfile
 import zipfile
 from ui_sources import legacy_sodium, ui_source
+from framegen_sources import ROOT as FRAMEGEN, TRANSMISSION, stage_framegen
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
 from ports.build import runtime_names
@@ -46,6 +47,7 @@ def allow_upstream_forge_updates(meta, mod_id):
 
 def build(args, stage):
     target = args.target
+    frame_mixins = stage_framegen(stage, *target.split("-"))
     forge = target.endswith("-forge")
     fabric = target.endswith("-fabric")
     neo = target.endswith("-neoforge")
@@ -101,6 +103,8 @@ def build(args, stage):
     with zipfile.ZipFile(args.base) as base:
         entries = {i: base.read(i) for i in base.namelist() if not i.endswith("/")}
     mixins = json.loads(entries["ggtu_sr_bridge.mixins.json"])
+    mixins["client"] += frame_mixins
+    entries[TRANSMISSION] = (FRAMEGEN / "transmission.glsl").read_bytes()
     mixins["minVersion"] = "0.8"
     mixins["client"].remove("GgtuConfigMixin")
     del entries["ggtusr/mixin/GgtuConfigMixin.class"]

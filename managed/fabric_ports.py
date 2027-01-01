@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 
 from ui_sources import fabric_legacy_mixin, legacy_sodium, ui_source
+from framegen_sources import ROOT as FRAMEGEN, TRANSMISSION, stage_framegen
 from build import HERE, ROOT, ICON, VERSION, COMMON_MIXINS, allow_upstream_fabric_updates
 sys.path.insert(0, str(ROOT))
 from ports.build import runtime_names
@@ -97,6 +98,7 @@ def build(args, stage):
                ROOT / "ports/IrisWorldDepth.java"]
     sources += [HERE / (name + ".java") for name in ["ManagerScreen", "SrSupport", *COMMON_MIXINS]]
     mixins = ["WorldCaptureMixin", "MinecraftCloseMixin", *COMMON_MIXINS]
+    mixins += stage_framegen(stage, mc, "fabric")
     common = COMMON / "java/ggtusr"
     sources += [common / "mixin" / (name + ".java") for name in mixins[:2]]
     if not oldest:
@@ -142,6 +144,7 @@ def build(args, stage):
         jar.writestr("fabric.mod.json", json.dumps(meta, indent=2))
         jar.writestr("ggtu_sr_bridge.mixins.json", json.dumps(config, indent=2))
         jar.write(COMMON / "resources" / ICON, ICON)
+        jar.write(FRAMEGEN / "transmission.glsl", TRANSMISSION)
         if not oldest:
             jar.write(args.mixinsquared, meta["jars"][0]["file"])
             jar.write(COMMON / "resources/LICENSE-MixinSquared.txt", "LICENSE-MixinSquared.txt")
