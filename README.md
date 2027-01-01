@@ -4,7 +4,11 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 
 ## Forge 1.20.1 · FSR 3.1 测试版
 
-用 [1.8.0-alpha.2](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.2) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。进入世界开启光影，在 **视频设置 → GGTU 渲染管理** 下方单独打开 **FSR 3.1**，选好预设后点击「应用」。上一版已选 FSR3 的玩家会保留开启状态。
+用 [1.8.0-alpha.3](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.3) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。
+
+**半透明补帧修复随 GGTU 补帧自动生效**，无需开启 FSR 或安装 SR。质量模式在绘制半透明方块前保存一份深度，按玻璃后景物的距离计算补帧位移。质量和简易模式都会尝试识别半透明 HUD 底色，让面板后的场景继续移动。简易模式只在同一面板内混合。强折射、玻璃花纹、多层透明物体和复杂渐变 UI 仍可能出现重影或局部跳动。
+
+如需 FSR，进入世界开启光影，在 **视频设置 → GGTU 渲染管理** 下方单独打开 **FSR 3.1**，选好预设后点击「应用」。上一版已选 FSR3 的玩家会保留开启状态。
 
 - **质量预设** 控制世界渲染宽高相对输出尺寸的比例。原生抗锯齿 100%，质量约 67%，平衡约 59%，性能 50%，超级性能约 33%。默认质量。HUD 保持原分辨率。
 - **锐度** 可独立调整 0–100，默认 30。**远景防闪烁** 默认开启，降低额外的投影抖动并使用中性的纹理 mip 偏移。关闭后恢复完整采样幅度和按比例调整的纹理偏移。偏好细节时可先提高质量预设。
@@ -55,7 +59,7 @@ python managed/build.py 1.20.1-forge --base <Forge基础JAR> --classpath-file <c
 python managed/test_fsr3.py <classpath.txt>
 ```
 
-测试命令使用本机 OpenGL 检查实际打包的着色器、颜色回读、历史累积、重置和尺寸切换。classpath 需包含 LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。省略测试命令的 classpath 参数可只做元数据和来源切换测试。
+测试命令使用本机 OpenGL 检查实际打包的着色器、颜色回读、历史累积、重置和尺寸切换，并从 GGTU JAR 读取补帧着色器，验证注入后的编译和 HUD 透过率。classpath 需包含 Forge GGTU、LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。省略测试命令的 classpath 参数可只做元数据和来源切换测试。
 
 - `managed/fabric_ports.py --help` 列出 1.20.1、1.21.1、1.21.11 和 26.2 的 Fabric 构建参数。编译须提供目标版本的运行命名空间 Minecraft 客户端、加载器库和客户端渲染依赖。classpath 文件每行一个 JAR。
 - `managed/build.py --help` 列出 1.20.1 Forge、1.21.1 NeoForge 和 26.3 Fabric 的构建参数。这些构建需要基础桥接包。Forge 和 NeoForge 基础包由 `ports/build.py` 生成，26.3 基础包由 `build.ps1` 生成。

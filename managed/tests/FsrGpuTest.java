@@ -105,6 +105,8 @@ public final class FsrGpuTest {
                 System.out.println(w+"x"+h+" -> 640x360 OK");
             }
             temporalCheck(fsr);
+            FrameShaderTest.run();
+            check("HUD");
         } finally { glfwTerminate(); }
     }
 }

@@ -13,7 +13,8 @@ from ui_sources import legacy_sodium, ui_source
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
-FSR_VERSION = "1.8.0-alpha.2"
+FSR_VERSION = "1.8.0-alpha.3"
+FRAMEGEN = HERE / "platform" / "forge" / "framegen"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
 from ports.build import runtime_names
@@ -85,7 +86,7 @@ def build(args, stage):
                 src = src.replace("ResourceLocation", "Identifier")
         (stage / (name + ".java")).write_text(src, "utf-8")
     if sdk:
-        for path in (HERE / "fsr3").glob("*.java"):
+        for path in [*(HERE / "fsr3").glob("*.java"), *FRAMEGEN.glob("*.java")]:
             (stage / path.name).write_bytes(path.read_bytes())
     original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
     src = original.read_text("utf-8-sig")
@@ -121,6 +122,8 @@ def build(args, stage):
     if sdk:
         from fsr3.shaders import shaders
         entries.update(shaders(sdk))
+        entries["assets/ggtu_sr_bridge/shaders/transmission.glsl"] = (FRAMEGEN / "transmission.glsl").read_bytes()
+        mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin"]
         mixins["client"] += ["FsrWorldMixin", "FsrConfigMixin", "FsrViewAccess", "FsrLifetimeMixin", "FsrMotionMixin"]
     entries["ggtu_sr_bridge.mixins.json"] = json.dumps(mixins, indent=2)
     if fabric:

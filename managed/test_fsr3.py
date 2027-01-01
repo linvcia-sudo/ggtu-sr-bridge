@@ -38,7 +38,7 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             cp = os.pathsep.join([tmp, str(jar), *Path(sys.argv[1]).read_text("utf-8-sig").splitlines()])
             subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", tmp,
-                            HERE / "tests/FsrGpuTest.java"], check=True)
+                            HERE / "tests/FsrGpuTest.java", HERE / "tests/FrameShaderTest.java"], check=True)
             subprocess.run(["java", "-ea", "-cp", cp, "ggtusr.fsr3.FsrGpuTest"], check=True)
 
 
