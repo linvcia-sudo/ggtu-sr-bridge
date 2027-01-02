@@ -78,7 +78,8 @@ def compile_fixtures(folder, jar, sr, legacy):
         public static boolean shaders;
         public static int reloads;
         public static boolean isShaderPackInUse() { return shaders; }
-        public static void reloadShaderpack() { reloads++; }
+        public static Runnable onReload;
+        public static void reloadShaderpack() { reloads++; if (onReload != null) onReload.run(); }
     """)
     stub("com.maxim.resolutionscaler.TemporalUpscalerConfig", """
         static final TemporalUpscalerConfig config = new TemporalUpscalerConfig();

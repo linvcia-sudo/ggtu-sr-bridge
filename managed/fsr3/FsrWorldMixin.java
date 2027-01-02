@@ -5,6 +5,7 @@ import com.maxim.resolutionscaler.render.*;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import ggtusr.Provider;
 import ggtusr.fsr3.FsrRenderer;
+import ggtusr.ui.BenchmarkScreen;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.*;
@@ -23,6 +24,7 @@ abstract class FsrWorldMixin {
     // Before GGTU restores the main target. Its worldTarget field type varies by build.
     @Inject(method = "afterLevelRender()V", at = @At("HEAD"))
     private static void rememberWorld(CallbackInfo ci) {
+        if (Provider.benchmarking()) BenchmarkScreen.worldRendered(Minecraft.m_91087_().m_91385_());
         ggtusr$world = Provider.wantsFsr() ? Minecraft.m_91087_().m_91385_() : null;
     }
 

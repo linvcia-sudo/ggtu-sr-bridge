@@ -13,7 +13,7 @@ from ui_sources import legacy_sodium, ui_source
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
-FSR_VERSION = "1.8.0-alpha.5"
+FSR_VERSION = "1.8.0-alpha.6"
 FRAMEGEN = HERE / "platform" / "forge" / "framegen"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
@@ -65,6 +65,9 @@ def build(args, stage):
         src = (folder / (name + ".java")).read_text("utf-8-sig")
         if sdk and name == "Provider":
             src = src.replace("HAS_FSR3 = false", "HAS_FSR3 = true")
+        if sdk and name == "ManagerScreen":
+            src = src.replace("// FSR_BENCHMARK", "BenchmarkScreen.start(this, draftOptions);")
+            src = src.replace("// FSR_AA_STATUS", "info = ggtusr.fsr3.FsrPack.statusKey();")
         if name in ("ManagerScreen", "EmbeddiumPage"):
             src = ui_source(src, *target.split("-"))
         if neo and name in ("EmbeddiumPage", "LegacySodiumMenuMixin"):
@@ -87,7 +90,10 @@ def build(args, stage):
         (stage / (name + ".java")).write_text(src, "utf-8")
     if sdk:
         for path in [*(HERE / "fsr3").glob("*.java"), *FRAMEGEN.glob("*.java")]:
-            (stage / path.name).write_bytes(path.read_bytes())
+            if path.stem == "BenchmarkScreen":
+                (stage / path.name).write_text(ui_source(path.read_text("utf-8"), "1.20.1", "forge"), "utf-8")
+            else:
+                (stage / path.name).write_bytes(path.read_bytes())
     original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
     src = original.read_text("utf-8-sig")
     guard = "if (!BridgePlatform.HAS_SR) return main;"
@@ -126,6 +132,8 @@ def build(args, stage):
         mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin", "LegacyTextureMixin"]
         mixins["client"] += ["FsrWorldMixin", "FsrConfigMixin", "FsrViewAccess", "FsrLifetimeMixin", "FsrMotionMixin"]
         mixins["client"] += ["FsrPackLoadMixin", "FsrPackSourceMixin"]
+        mixins["client"] += ["FsrOptionMixin", "FsrPropertiesMixin", "FsrProgramMixin"]
+        mixins["client"] += ["BenchmarkConfigMixin", "BenchmarkProfileMixin"]
     entries["ggtu_sr_bridge.mixins.json"] = json.dumps(mixins, indent=2)
     if fabric:
         meta = json.loads(entries["fabric.mod.json"])

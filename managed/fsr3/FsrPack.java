@@ -2,17 +2,22 @@ package ggtusr.fsr3;
 
 import com.maxim.resolutionscaler.compat.IrisCompat;
 import ggtusr.Provider;
+import ggtusr.Provider.ShaderAA;
+import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Hand temporal reconstruction to FSR without writing Oculus options or pack files. */
+/** Pack lifecycle and fallback for older preprocessing paths. */
 public final class FsrPack {
+    private static final System.Logger LOG = System.getLogger("GGTU Render Manager");
     private static final Pattern NOSTALGIA = toggle("taaEnabled");
     private static final Pattern TAA = toggle("TAA");
     private static final Pattern TAAU = toggle("TAAU");
     private static final Pattern COMPLEMENTARY = Pattern.compile(
             "(?m)^[ \\t]*#[ \\t]*define[ \\t]+TAA_DEFINE[ \\t]+-?1[ \\t]*(?://.*)?$");
     private static volatile boolean diagonalProjection;
-    private static volatile Boolean compiledForFsr;
+    private static ShaderOptions.Plan plan;
+    private static ShaderAA compiled;
+    private static boolean legacy, retry, bypass, reloading, restoring;
     static volatile int generation;
 
     private FsrPack() {}
@@ -24,12 +29,58 @@ public final class FsrPack {
     public static void beginLoad() {
         generation++;
         diagonalProjection = false;
-        compiledForFsr = null;
+        compiled = null;
+        plan = null;
+        legacy = false;
+        bypass = restoring;
+        retry = false;
+    }
+
+    private static ShaderAA mode() {
+        return Provider.fsrSelected() && !bypass ? Provider.fsr().aa() : ShaderAA.KEEP;
+    }
+
+    static Map<String,String> options(ShaderOptions.Plan options) {
+        plan = options;
+        compiled = mode();
+        var overrides = options.overrides(compiled);
+        if (!overrides.isEmpty()) LOG.log(System.Logger.Level.INFO,
+                "FSR 3.1 shader AA overrides (in memory) " + overrides);
+        if (options.internal() && compiled != ShaderAA.KEEP) LOG.log(System.Logger.Level.INFO,
+                "FSR 3.1 found active pack upscaling, preserving shader AA");
+        return overrides;
+    }
+
+    static void ignoreOptions() {
+        bypass = true;
+        compiled = ShaderAA.KEEP;
+    }
+
+    public static String statusKey() {
+        if (bypass) return "ggtusr.aa.retry";
+        if (mode() == ShaderAA.KEEP) return "ggtusr.aa.kept";
+        if (plan != null && plan.internal()) return "ggtusr.aa.internal";
+        if (compiled == null || compiled == ShaderAA.KEEP) return "ggtusr.aa.unchanged";
+        boolean temporal = legacy || (plan != null && !plan.temporal().isEmpty());
+        boolean spatial = plan != null && compiled == ShaderAA.AUTO && !plan.spatial().isEmpty();
+        return temporal ? spatial ? "ggtusr.aa.both" : "ggtusr.aa.temporal"
+                : spatial ? "ggtusr.aa.spatial" : "ggtusr.aa.unchanged";
+    }
+
+    public static boolean hasInternalUpscaling() { return plan != null && plan.internal(); }
+    public static boolean reloading() { return reloading; }
+    public static boolean retrying() { return retry || bypass; }
+
+    public static void failedLoad() {
+        if (!bypass && compiled != null && compiled != ShaderAA.KEEP
+                && (legacy || (plan != null && !plan.overrides(compiled).isEmpty()))) retry = true;
     }
 
     public static String preprocess(String source) {
-        // Match expanded settings, even for renamed ZIPs. Do not touch FXAA,
-        // independent spatial filters, or a pack's own internal upscaler.
+        // Some packs drop off-centre projection terms in vertex programs.
+        // The regular path above already applied all confirmed options.
+        if (!diagonalProjection && source.contains("project(gl_ProjectionMatrix, view_pos)"))
+            diagonalProjection = true;
         if (source.contains("#undef ResolutionScale") && source.contains("#define ResolutionScale (1.0)")
                 && (source.contains("#ifndef taaEnabled") || source.contains("!defined(taaEnabled)"))
                 && source.contains("TAAU_FXAA_PostPass") && source.contains("indirectResReduction")) {
@@ -38,6 +89,7 @@ public final class FsrPack {
             if (source.contains("diag4(gl_ProjectionMatrix)")) diagonalProjection = true;
             return resolve(source, NOSTALGIA, "Nostalgia");
         }
+        if (plan != null) return source;
         if (source.contains("TAA_DEFINE") && source.contains("TAA_MOVEMENT_IMPROVEMENT_FILTER")
                 && source.contains("SSAO_QUALI_DEFINE"))
             return resolve(source, COMPLEMENTARY, "Complementary");
@@ -46,7 +98,6 @@ public final class FsrPack {
             return resolve(source, TAA, "BSL");
         if (source.contains("TAAU_RENDER_SCALE") && source.contains("BLOOM_UPSAMPLING_FILTER")
                 && source.contains("DEBUG_VIEW_HISTOGRAM") && !TAAU.matcher(source).find()) {
-            if (source.contains("project(gl_ProjectionMatrix, view_pos)")) diagonalProjection = true;
             return resolve(source, TAA, "Photon");
         }
         return source;
@@ -57,13 +108,11 @@ public final class FsrPack {
         if (!match.find()) return source;
         int start = match.start(), end = match.end();
         if (match.find()) return source;
-        boolean selected = Provider.fsrSelected();
-        if (compiledForFsr == null && selected) {
-            System.getLogger("GGTU Render Manager").log(System.Logger.Level.INFO,
-                    "FSR 3.1 handling temporal AA for " + pack + " (in memory)");
-        }
-        compiledForFsr = selected;
-        if (!selected) return source;
+        if (!legacy && mode() != ShaderAA.KEEP)
+            LOG.log(System.Logger.Level.INFO, "FSR 3.1 handling temporal AA for " + pack + " (in memory)");
+        legacy = true;
+        compiled = mode();
+        if (compiled == ShaderAA.KEEP) return source;
         String replacement = toggle == COMPLEMENTARY ? "#define TAA_DEFINE 0" : "// Temporal AA handled by FSR";
         return source.substring(0, start) + replacement + source.substring(end);
     }
@@ -73,11 +122,18 @@ public final class FsrPack {
     }
 
     public static void sync() {
-        Boolean compiled = compiledForFsr;
-        if (compiled == null || compiled == Provider.fsrSelected() || !IrisCompat.isShaderPackInUse()) return;
-        // Switching providers may already have reloaded the pack. If the old
-        // programs are still live, recompile once, including on GPU fallback.
-        compiledForFsr = null;
-        IrisCompat.reloadShaderpack();
+        if (reloading) return;
+        if (!retry) {
+            if (compiled == null || compiled == mode() || !IrisCompat.isShaderPackInUse()) return;
+            boolean changed = legacy && (compiled == ShaderAA.KEEP || mode() == ShaderAA.KEEP);
+            if (plan != null) changed |= !plan.overrides(compiled).equals(plan.overrides(mode()));
+            if (!changed) { compiled = mode(); return; }
+        } else LOG.log(System.Logger.Level.WARNING, "Retrying shader pack once with its original AA");
+        reloading = true;
+        restoring = retry;
+        retry = false;
+        compiled = null;
+        try { IrisCompat.reloadShaderpack(); }
+        finally { restoring = reloading = false; }
     }
 }

@@ -22,7 +22,11 @@ def main():
         mixins = json.loads(archive.read("ggtu_sr_bridge.mixins.json"))["client"]
         assert {"FsrPackLoadMixin", "FsrPackSourceMixin", "FsrConfigMixin", "FsrWorldMixin",
                 "FsrLifetimeMixin", "LegacyTextureMixin", "FrameDepthMixin", "FrameShaderMixin"}.issubset(mixins)
-        for name in (*PASSES, "motion"):
+        assert {"FsrOptionMixin", "FsrPropertiesMixin", "FsrProgramMixin", "BenchmarkConfigMixin",
+                "BenchmarkProfileMixin"}.issubset(mixins)
+        assert b"historyFast(params.iPxHrPos" in archive.read(PREFIX + "accumulate.comp")
+        assert b"BenchmarkScreen" in archive.read("ggtusr/ui/ManagerScreen.class")
+        for name in (*PASSES, "motion", "depth_check"):
             src = archive.read(PREFIX + name + ".comp")
             assert b"#version 450 core" in src and b"#include " not in src
         assert not any(path.startswith("bridgeqa/") for path in archive.namelist())
@@ -32,8 +36,8 @@ def main():
             compile_fixtures(Path(tmp), jar, sr, False)
             cp = os.pathsep.join((tmp, str(jar)))
             subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", tmp,
-                            HERE / "tests/FsrProviderTest.java"], check=True)
-            for test in ("ProviderTest", "FsrProviderTest"):
+                            HERE / "tests/FsrProviderTest.java", HERE / "tests/ShaderOptionsTest.java"], check=True)
+            for test in ("ProviderTest", "FsrProviderTest", "fsr3.ShaderOptionsTest"):
                 subprocess.run(["java", "-ea", "-Xverify:all", f"-Dsr={str(sr).lower()}",
                                 "-cp", cp, "ggtusr." + test], cwd=tmp, check=True)
             print(target, "with SR" if sr else "without SR", "passed")

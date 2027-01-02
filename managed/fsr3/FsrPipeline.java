@@ -15,6 +15,7 @@ final class FsrPipeline implements AutoCloseable {
     private final List<Integer> textures = new ArrayList<>();
     private final ByteBuffer constants = ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder());
     private final float[] matrix = new float[16];
+    private static final int[] FAR_DEPTH = {Float.floatToRawIntBits(1)};
     private int point, linear, mip, frameBuffer, spdBuffer;
     private int motionPass, prepare, luminance, pyramid, shading, reactivity, instability, accumulate;
     private int motion, color, priorColor, reactive, velocity, depth, nearest, far, halfFar, change, masks;
@@ -23,6 +24,10 @@ final class FsrPipeline implements AutoCloseable {
     private int width, height, displayWidth, displayHeight, frame;
     private float oldX, oldY;
     private long lastTime;
+    private DepthCheck depthCheck;
+
+    boolean depthValid() { return depthCheck != null && depthCheck.valid(); }
+    boolean depthEmpty() { return depthCheck != null && depthCheck.empty(); }
 
     void init() throws IOException {
         motionPass = program("motion");
@@ -33,6 +38,7 @@ final class FsrPipeline implements AutoCloseable {
         reactivity = program("prepare_reactivity");
         instability = program("luma_instability");
         accumulate = program("accumulate");
+        depthCheck = new DepthCheck(program("depth_check"));
         point = sampler(GL_NEAREST);
         linear = sampler(GL_LINEAR);
         mip = sampler(GL_LINEAR_MIPMAP_NEAREST);
@@ -152,13 +158,9 @@ final class FsrPipeline implements AutoCloseable {
         oldY = y;
     }
 
-    private void begin(int program, int... inputs) {
+    private static void begin(int program, int... inputs) {
         glUseProgram(program);
-        for (int i=0; i<inputs.length; i++) {
-            int id = inputs[i];
-            glBindTextureUnit(i, id);
-            glBindSampler(i, id == nearest ? point : id == mips ? mip : linear);
-        }
+        for (int i=0; i<inputs.length; i++) glBindTextureUnit(i, inputs[i]);
     }
 
     private static void image(int unit, int id, int format) {
@@ -174,6 +176,7 @@ final class FsrPipeline implements AutoCloseable {
                 float x, float y, float hand, int phases, boolean reset) {
         long now = System.nanoTime();
         float dt = (now - lastTime) * 1e-9f;
+        if (reset || lastTime == 0) depthCheck.reset();
         reset |= lastTime == 0 || dt > 0.5f;
         lastTime = now;
         glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
@@ -186,14 +189,18 @@ final class FsrPipeline implements AutoCloseable {
             clear(lumaHistory[1]);
             clear(accumulation[1]);
             clear(zero);
+            // Accumulate writes zero to every new-lock pixel on completion.
+            clear(locks);
             glClearTexImage(info, 0, GL_RGBA, GL_FLOAT, new float[]{-1,1,0,0});
             glClearTexImage(counter, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, (ByteBuffer)null);
         }
         int cur = frame & 1, prev = cur ^ 1;
-        clear(locks);
-        glClearTexImage(nearest, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, new int[]{Float.floatToRawIntBits(1)});
+        depthCheck.sample(z, point);
+        glClearTexImage(nearest, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, FAR_DEPTH);
         parameters(proj, x, y, phases, reset ? 1f/60 : dt);
 
+        // Only unit 0 switches away from linear filtering during these passes.
+        for (int i = 0; i < 9; i++) glBindSampler(i, linear);
         begin(motionPass, input, z, entity == 0 ? zero : entity, history[prev],
                 priorColor == 0 ? zero : priorColor);
         glUniformMatrix4fv(0, false, transform.get(matrix));
@@ -231,16 +238,19 @@ final class FsrPipeline implements AutoCloseable {
         for (int i=0; i<6; i++) glBindImageTexture(i+1, mips, i, false, 0, GL_READ_WRITE, GL_RG16F);
         dispatch(width, height, 64);
 
+        glBindSampler(0, mip);
         begin(shading, mips);
         image(0, change, GL_R8);
         dispatch(width/2, height/2, 8);
 
+        glBindSampler(0, point);
         begin(reactivity, nearest, velocity, depth, reactive, zero, accumulation[prev], change, luma[cur], zero);
         image(0, masks, GL_RGBA8);
         image(1, locks, GL_R8);
         image(2, accumulation[cur], GL_R8);
         dispatch(width, height, 8);
 
+        glBindSampler(0, linear);
         begin(instability, zero, masks, velocity, info, lumaHistory[prev], halfFar, luma[cur]);
         image(0, lumaHistory[cur], GL_RGBA8);
         image(1, unstable, GL_R16F);
@@ -266,6 +276,7 @@ final class FsrPipeline implements AutoCloseable {
     }
 
     @Override public void close() {
+        if (depthCheck != null) depthCheck.close();
         releaseTextures();
         programs.forEach(id -> glDeleteProgram(id));
         programs.clear();

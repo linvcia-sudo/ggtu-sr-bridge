@@ -15,17 +15,28 @@ import static org.lwjgl.opengl.GL45C.*;
 public final class FsrRenderer {
     private static final System.Logger LOG = System.getLogger("GGTU Render Manager");
     private static final Matrix4f reprojection = new Matrix4f();
+    private static final ComputeState bindings = new ComputeState();
     private static FsrPipeline pipeline;
     private static Tex output;
     private static TexView view;
-    private static int width, height, lastInput;
+    private static int width, height, lastInput, lastDepth;
     private static int inputWidth, inputHeight;
     private static Provider.FsrOptions options;
     private static Object level;
     private static String pack;
     private static int packGeneration;
+    private static long dispatches;
 
     private FsrRenderer() {}
+
+    public static long dispatches() { return dispatches; }
+    public static boolean depthValid() { return pipeline != null && pipeline.depthValid(); }
+    public static boolean depthEmpty() { return pipeline != null && pipeline.depthEmpty(); }
+    public static boolean matches(int dw, int dh, Provider.Quality quality) {
+        return pipeline != null && width == dw && height == dh && options != null
+                && options.quality() == quality && inputWidth == Math.round(dw * quality.scale)
+                && inputHeight == Math.round(dh * quality.scale);
+    }
 
     public static void beginFrame(Object currentLevel) {
         if (pipeline != null && (currentLevel != level || !Provider.wantsFsr() || !IrisCompat.isShaderPackInUse()))
@@ -70,14 +81,15 @@ public final class FsrRenderer {
         }
         int target = GpuCompat.glTextureIdOf(output);
         if (input <= 0 || z <= 0 || target <= 0) throw new IOException("Missing world textures");
-        if (changed && (glGetTextureLevelParameteri(z,0,GL_TEXTURE_WIDTH) != w ||
+        if ((changed || z != lastDepth) && (glGetTextureLevelParameteri(z,0,GL_TEXTURE_WIDTH) != w ||
                 glGetTextureLevelParameteri(z,0,GL_TEXTURE_HEIGHT) != h ||
-                glGetTextureLevelParameteri(target,0,GL_TEXTURE_WIDTH) != dw))
+                glGetTextureLevelParameteri(target,0,GL_TEXTURE_WIDTH) != dw ||
+                glGetTextureLevelParameteri(target,0,GL_TEXTURE_HEIGHT) != dh))
             throw new IOException("Inconsistent FSR texture sizes");
         boolean reset = changed || !valid || dx*dx + dy*dy + dz*dz > 64;
         if (reset) reprojection.identity();
         else reprojection.set(previous).translate(dx, dy, dz).mul(inverse);
-        try (var state = new ComputeState()) {
+        try (var state = bindings.capture()) {
             pipeline.resize(w, h, dw, dh, settings.stabilize());
             pipeline.render(input, z, entity, target, reprojection, projection, jx, jy,
                     TemporalAccumulator.handDepthMax(), settings.quality().phases(), reset);
@@ -92,6 +104,8 @@ public final class FsrRenderer {
         pack = current;
         packGeneration = FsrPack.generation;
         lastInput = input;
+        lastDepth = z;
+        dispatches++;
         Provider.fsrStatus(true, false);
     }
 

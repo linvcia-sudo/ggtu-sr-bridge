@@ -64,7 +64,8 @@ def ui_source(src, mc, loader):
             src = src.replace("font.field_22789(", "font.method_27525(").replace("font.f_96543_(", "font.m_92852_(")
             src = src.replace("font.split(", "font.method_1728(" if fabric else "font.m_92923_(")
             if "ControlElement" in src: continue
-        src = re.sub(r"\b" + member + r"\b", intermediary if fabric else srg, src)
+        suffix = r"(?=\()" if member == "render" else r"\b"
+        src = re.sub(r"\b" + member + suffix, intermediary if fabric else srg, src)
     src = src.replace("g.drawString(field_22793, line,", "g.method_51430(field_22793, line,")
     src = src.replace("g.drawString(f_96547_, line,", "g.m_280649_(f_96547_, line,")
     return src.replace("g.drawString(", "g.method_51439(" if fabric else "g.m_280614_(")

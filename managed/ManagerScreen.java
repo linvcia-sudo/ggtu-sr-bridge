@@ -31,7 +31,7 @@ public final class ManagerScreen extends Screen {
     private int picked = modes.indexOf(fsr ? draftOptions.resume() : Provider.current());
     private int previous = picked == modes.size() - 1
             ? (Provider.HAS_FSR3 ? modes.indexOf(draftOptions.resume()) : 0) : picked;
-    private int left, top, panelW, panelH, row, controlW, card, focus;
+    private int left, top, panelW, panelH, row, controlW, card, focus, buttonW;
 
     private ManagerScreen(Screen parent) {
         super(tr("ggtusr.page"));
@@ -69,7 +69,7 @@ public final class ManagerScreen extends Screen {
     private void apply() {
         if (Provider.HAS_FSR3) {
             new Provider.FsrOptions(draftOptions.quality(), draftOptions.sharpness(), draftOptions.stabilize(),
-                    modes.get(picked == modes.size() - 1 ? previous : picked)).save();
+                    modes.get(picked == modes.size() - 1 ? previous : picked), draftOptions.aa()).save();
         }
         Provider.select(fsr ? Provider.FSR3 : modes.get(picked));
         Provider.save();
@@ -83,9 +83,10 @@ public final class ManagerScreen extends Screen {
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
         controlW = Math.min(180, (panelW - 24) / 2);
+        buttonW = Provider.HAS_FSR3 ? Math.min(68, (panelW - 40) / 4) : 68;
         row = Math.min(theme.rowHeight() + 2, (panelH - 142) / 3);
         if (Provider.HAS_FSR3) {
-            row = Math.min(22, (panelH - 91) / 7);
+            row = Math.min(22, (panelH - 90) / 8);
             card = top + 35 + 3 * row;
         }
     }
@@ -116,9 +117,9 @@ public final class ManagerScreen extends Screen {
     }
 
     private void button(GuiGraphics g, String key, int x, int y, boolean primary, int mx, int my) {
-        boolean hover = hit(mx, my, x, y, 68, 20);
-        box(g, x, y, 68, 20, primary ? tint(hover ? 255 : 215) : tint(hover ? 82 : 40));
-        centered(g, key, x + 34, y + 6, primary ? 0xff101712 : TEXT);
+        boolean hover = hit(mx, my, x, y, buttonW, 20);
+        box(g, x, y, buttonW, 20, primary ? tint(hover ? 255 : 215) : tint(hover ? 82 : 40));
+        centered(g, key, x + buttonW / 2, y + 6, primary ? 0xff101712 : TEXT);
     }
 
     @Override
@@ -173,13 +174,16 @@ public final class ManagerScreen extends Screen {
             text(g, "ggtusr.frames", x + 9, bottom - 58, MUTED);
         }
         button(g, "ggtusr.reset", x, bottom - 32, false, mx, my);
-        button(g, "gui.cancel", right - 144, bottom - 32, false, mx, my);
-        button(g, "ggtusr.apply", right - 68, bottom - 32, true, mx, my);
+        if (Provider.HAS_FSR3) {
+            button(g, "ggtusr.bench", x + buttonW + 4, bottom - 32, focus == 6, mx, my);
+        }
+        button(g, "gui.cancel", right - 2 * buttonW - 8, bottom - 32, false, mx, my);
+        button(g, "ggtusr.apply", right - buttonW, bottom - 32, true, mx, my);
     }
 
     private void renderFsr(GuiGraphics g, int mx, int my, int x, int right, int bottom) {
-        box(g, x, card, right - x, row * 4 + 8, 0x76000000);
-        for (int i = 0; i < 4; i++) {
+        box(g, x, card, right - x, row * 5 + 8, 0x76000000);
+        for (int i = 0; i < 5; i++) {
             int y = card + 4 + i * row;
             int mid = right - controlW / 2;
             boolean hover = hit(mx, my, right - controlW, y, controlW, row) || focus == i + 1;
@@ -188,24 +192,36 @@ public final class ManagerScreen extends Screen {
                 case 0 -> "ggtusr.mode.FSR3";
                 case 1 -> "ggtusr.quality";
                 case 2 -> "ggtusr.sharpness";
-                default -> "ggtusr.stabilize";
+                case 3 -> "ggtusr.stabilize";
+                default -> "ggtusr.aa";
             };
             text(g, key, x + 8, baseline, i == 0 ? accent : TEXT);
             String value = switch (i) {
                 case 0 -> fsr ? "options.on" : "options.off";
                 case 1 -> "ggtusr.quality." + draftOptions.quality();
                 case 2 -> Integer.toString(draftOptions.sharpness());
-                default -> draftOptions.stabilize() ? "options.on" : "options.off";
+                case 3 -> draftOptions.stabilize() ? "options.on" : "options.off";
+                default -> "ggtusr.aa." + draftOptions.aa();
             };
             box(g, right - controlW, y + 1, controlW - 4, row - 2, tint(hover ? 92 : 36));
-            if (i == 1 || i == 2) {
+            if (i == 1 || i == 2 || i == 4) {
                 text(g, "ggtusr.prev", right - controlW + 7, baseline, MUTED);
                 text(g, "ggtusr.next", right - 15, baseline, MUTED);
             }
             centered(g, value, mid - 2, baseline, i == 0 && fsr ? accent : TEXT);
         }
-        if (bottom - 36 - (card + 4 * row + 8) >= 15)
-            text(g, fsr ? "ggtusr.fsr.exclusive" : "ggtusr.frames", x + 6, bottom - 49, MUTED);
+        if (bottom - 32 - (card + 5 * row + 8) >= 13) {
+            String info = fsr ? "ggtusr.fsr.exclusive" : "ggtusr.frames";
+            if (Provider.active(Provider.FSR3)) {
+                // FSR_AA_STATUS
+            }
+            if (focus == 6 || hit(mx, my, x + buttonW + 4, bottom - 32, buttonW, 20)) info = "ggtusr.bench.hint";
+            text(g, info, x + 6, bottom - 44, MUTED);
+        }
+    }
+
+    private void benchmark() {
+        // FSR_BENCHMARK
     }
 
     private void adjust(int index, int direction) {
@@ -219,10 +235,15 @@ public final class ManagerScreen extends Screen {
         var q = draftOptions.quality();
         int sharp = draftOptions.sharpness();
         boolean stable = draftOptions.stabilize();
+        var aa = draftOptions.aa();
         if (index == 2) q = presets[Math.floorMod(q.ordinal() + direction, presets.length)];
-        if (index == 3) sharp = Math.max(0, Math.min(100, sharp + 10 * direction));
+        if (index == 3) sharp = draftOptions.adjustSharpness(direction);
         if (index == 4) stable = !stable;
-        draftOptions = new Provider.FsrOptions(q, sharp, stable, draftOptions.resume());
+        if (index == 5) {
+            var options = Provider.ShaderAA.values();
+            aa = options[Math.floorMod(aa.ordinal() + direction, options.length)];
+        }
+        draftOptions = new Provider.FsrOptions(q, sharp, stable, draftOptions.resume(), aa);
     }
 
     private void toggle() {
@@ -244,14 +265,15 @@ public final class ManagerScreen extends Screen {
         if (button != 0) return false;
         layout();
         int right = left + panelW - 12, by = top + panelH - 32;
-        if (hit(x, y, right - 68, by, 68, 20)) apply();
-        else if (hit(x, y, right - 144, by, 68, 20)) onClose();
-        else if (hit(x, y, left + 12, by, 68, 20)) {
+        if (hit(x, y, right - buttonW, by, buttonW, 20)) apply();
+        else if (hit(x, y, right - 2 * buttonW - 8, by, buttonW, 20)) onClose();
+        else if (hit(x, y, left + 12, by, buttonW, 20)) {
             picked = previous = focus = 0;
             fsr = false;
             if (Provider.HAS_FSR3) draftOptions = Provider.FsrOptions.DEFAULT;
         }
-        else if (Provider.HAS_FSR3 && hit(x, y, right - controlW, card + 4, controlW, 4 * row)) {
+        else if (Provider.HAS_FSR3 && hit(x, y, left + buttonW + 16, by, buttonW, 20)) benchmark();
+        else if (Provider.HAS_FSR3 && hit(x, y, right - controlW, card + 4, controlW, 5 * row)) {
             focus = 1 + (int)(y - card - 4) / row;
             adjust(focus, x < right - controlW / 2 ? -1 : 1);
         }
@@ -268,9 +290,10 @@ public final class ManagerScreen extends Screen {
     public boolean keyPressed(int key, int scan, int mods) {
         if (Provider.HAS_FSR3) {
             if (key == 264 || key == 265 || key == 258) {
-                focus = Math.floorMod(focus + (key == 265 ? -1 : 1), 5);
+                focus = Math.floorMod(focus + (key == 265 ? -1 : 1), 7);
                 return true;
             }
+            if (focus == 6 && (key == 257 || key == 335 || key == 32)) { benchmark(); return true; }
             if (key == 262 || key == 263) { adjust(focus, key == 262 ? 1 : -1); return true; }
         }
         switch (key) {

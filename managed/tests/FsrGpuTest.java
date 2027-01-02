@@ -33,7 +33,7 @@ public final class FsrGpuTest {
         fsr.resize(w,h,w*2,h*2,true);
         float[][] samples = new float[3][16*16];
         for (int i=0; i<=9; i++) {
-            try (var state = new ComputeState()) {
+            try (var state = new ComputeState().capture()) {
                 fsr.render(color, depth, 0, output, new Matrix4f(), projection,
                         i==9 ? 0 : (i%4)*0.1f, 0, 0.7f, 32, i==0 || i==9);
             }
@@ -75,7 +75,7 @@ public final class FsrGpuTest {
                 }
                 glTextureSubImage2D(depth,0,0,0,w,h,GL_DEPTH_COMPONENT,GL_FLOAT,z);
                 glClearTexImage(color,0,GL_RGBA,GL_FLOAT,new float[]{v,v,v,1});
-                try (var state = new ComputeState()) {
+                try (var state = new ComputeState().capture()) {
                     fsr.render(color, depth, 0, output, new Matrix4f(), proj, 0, jitter, 0.7f, 32, i==0);
                 }
                 glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
@@ -176,6 +176,71 @@ public final class FsrGpuTest {
     }
 
 
+    // No velocity attachment from a shader pack. Check the camera fallback,
+    // the optional entity override, and clean/cleared/invalid world depth.
+    private static void inputs(FsrPipeline fsr) throws Exception {
+        int w = 160, h = 90;
+        int color = texture(GL_RGBA8, w, h);
+        int z = texture(GL_DEPTH_COMPONENT32F, w, h);
+        int entity = texture(GL_RGBA8, w, h);
+        int output = texture(GL_RGBA8, w*2, h*2);
+        int buffer = glCreateBuffers();
+        glNamedBufferData(buffer, 2048L, GL_STREAM_READ);
+        glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, buffer, 256, 256);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        var projection = new Matrix4f().perspective(1.2f, (float)w/h, 0.05f, 512);
+        var transform = new Matrix4f().translation(0.125f, -0.25f, 0);
+        glClearTexImage(color, 0, GL_RGBA, GL_FLOAT, new float[]{.8f,.5f,.25f,1});
+        glClearTexImage(z, 0, GL_DEPTH_COMPONENT, GL_FLOAT, new float[]{0.99f});
+        glClearTexImage(entity, 0, GL_RGBA, GL_FLOAT, new float[]{64/255f, 1/255f, 192/255f, 0});
+        fsr.resize(w, h, w*2, h*2, true);
+        var motion = FsrPipeline.class.getDeclaredField("motion");
+        motion.setAccessible(true);
+        for (int i=0; i<3; i++) {
+            try (var state = new ComputeState().capture()) {
+                fsr.render(color,z,i==2 ? entity : 0,output,transform,projection,.25f,-.125f,.7f,32,i==0);
+            }
+            glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+            float[] xy = new float[2];
+            glGetTextureSubImage(motion.getInt(fsr),0,w/2,h/2,0,1,1,1,GL_RG,GL_FLOAT,xy);
+            float ex = i == 0 ? 0 : i == 1 ? .0625f : .125f;
+            float ey = i == 0 ? 0 : -.125f;
+            if (Math.abs(xy[0]-ex) > 0.0002f || Math.abs(xy[1]-ey) > 0.0002f)
+                throw new AssertionError("Motion " + i + " " + java.util.Arrays.toString(xy));
+            if (glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, 0) != buffer ||
+                    glGetInteger64i(GL_SHADER_STORAGE_BUFFER_START, 0) != 256 ||
+                    glGetInteger64i(GL_SHADER_STORAGE_BUFFER_SIZE, 0) != 256 ||
+                    glGetInteger(GL_SHADER_STORAGE_BUFFER_BINDING) != 0)
+                throw new AssertionError("Storage binding leaked");
+        }
+        if (!fsr.depthValid()) throw new AssertionError("Missing depth result");
+        glClearTexImage(z, 0, GL_DEPTH_COMPONENT, GL_FLOAT, new float[]{1});
+        for (int i=0; i<25; i++) {
+            fsr.render(color,z,0,output,transform,projection,0,0,.7f,32,i==0);
+            glFinish();
+        }
+        if (fsr.depthValid() || !fsr.depthEmpty()) throw new AssertionError("Unverified clear sky");
+        glClearTexImage(z, 0, GL_DEPTH_COMPONENT, GL_FLOAT, new float[]{0});
+        boolean rejected = false;
+        for (int i=0; i<35 && !rejected; i++) {
+            try {
+                fsr.render(color,z,0,output,transform,projection,0,0,.7f,32,i==0);
+                glFinish();
+            } catch (IllegalStateException ex) {
+                if (!ex.getMessage().startsWith("World depth")) throw ex;
+                rejected = true;
+            }
+        }
+        if (!rejected) throw new AssertionError("Accepted repeated zero depth");
+        glDeleteBuffers(buffer);
+        glDeleteTextures(color);
+        glDeleteTextures(z);
+        glDeleteTextures(entity);
+        glDeleteTextures(output);
+        check("motion and depth");
+        System.out.println("Camera, entity, reset motion, sky and invalid depth OK");
+    }
+
     public static void main(String[] args) throws Exception {
         if (!glfwInit()) throw new IllegalStateException("GLFW");
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
@@ -204,7 +269,7 @@ public final class FsrGpuTest {
                 fsr.resize(w,h,640,360,w!=427);
                 check("resize");
                 for (int i=0; i<12; i++) {
-                    try (var state = new ComputeState()) {
+                    try (var state = new ComputeState().capture()) {
                         check("save");
                         fsr.render(color, depth, 0, output, new Matrix4f(), projection,
                                 (i%4-1.5f)*0.25f, 0.2f, 0.7f, 16, i == 7);
@@ -232,6 +297,7 @@ public final class FsrGpuTest {
             temporalCheck(fsr);
             grazingCheck(fsr);
             edgeCheck(fsr);
+            inputs(fsr);
             FrameShaderTest.run();
             check("HUD");
         } finally { glfwTerminate(); }

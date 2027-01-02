@@ -14,6 +14,10 @@ final class SrSupport {
     static boolean enabled() { return SuperResolutionConfig.isEnableUpscaleOriginal(); }
     static boolean active() { return SuperResolutionConfig.isEnableUpscale(); }
 
+    static void preview(boolean enable) {
+        SuperResolutionConfig.setEnableUpscale(enable);
+    }
+
     static void sync(boolean enable) {
         if (enabled() == enable) return;
         if (SuperResolutionConfig.setEnableUpscale(enable)) SuperResolutionConfig.SPEC.save();

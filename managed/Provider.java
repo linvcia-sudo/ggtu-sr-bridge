@@ -28,31 +28,54 @@ public enum Provider {
     public enum Quality {
         NATIVE(1), QUALITY(1.5f), BALANCED(1.7f), PERFORMANCE(2), ULTRA(3);
         public final float scale;
-        Quality(float ratio) { scale = 1 / ratio; }
+        public final float detailBias;
+        Quality(float ratio) {
+            scale = 1 / ratio;
+            detailBias = (float)Math.max(-0.5, 0.5 * Math.log(scale) / Math.log(2));
+        }
         public int phases() { return Math.round(8 / (scale * scale)); }
     }
 
-    public record FsrOptions(Quality quality, int sharpness, boolean stabilize, Provider resume) {
-        public static final FsrOptions DEFAULT = new FsrOptions(Quality.QUALITY, 30, true, AUTO);
+    public enum ShaderAA { AUTO, TEMPORAL, KEEP }
+
+    public record FsrOptions(Quality quality, int sharpness, boolean stabilize, Provider resume, ShaderAA aa) {
+        public static final FsrOptions DEFAULT = new FsrOptions(Quality.QUALITY, 30, true, AUTO, ShaderAA.AUTO);
         private static final Path PATH = FILE.resolveSibling("ggtu-fsr3.txt");
+
+        public FsrOptions(Quality quality, int sharpness, boolean stabilize, Provider resume) {
+            this(quality, sharpness, stabilize, resume, ShaderAA.AUTO);
+        }
+
+        public FsrOptions withQuality(Quality preset) {
+            return new FsrOptions(preset, sharpness, stabilize, resume, aa);
+        }
+
+        public int adjustSharpness(int direction) {
+            return Math.max(0, Math.min(100, sharpness + 5 * direction));
+        }
 
         private static FsrOptions read() {
             if (!Files.isRegularFile(PATH)) return DEFAULT;
             try {
                 var lines = Files.readAllLines(PATH);
-                if (lines.size() != 4) return DEFAULT;
+                if (lines.size() < 4) return DEFAULT;
                 Provider base = Provider.valueOf(lines.get(3));
                 if (!available().contains(base) || base == FSR3 || base == OFF) base = AUTO;
+                ShaderAA aa = ShaderAA.AUTO;
+                if (lines.size() >= 5) {
+                    try { aa = ShaderAA.valueOf(lines.get(4)); }
+                    catch (IllegalArgumentException ignored) {}
+                }
                 return new FsrOptions(Quality.valueOf(lines.get(0)),
                         Math.max(0, Math.min(100, Integer.parseInt(lines.get(1)))),
-                        Boolean.parseBoolean(lines.get(2)), base);
+                        Boolean.parseBoolean(lines.get(2)), base, aa);
             } catch (IOException | IllegalArgumentException ex) {
                 return DEFAULT;
             }
         }
 
         public void save() {
-            write(PATH, quality.name() + "\n" + sharpness + "\n" + stabilize + "\n" + resume.name());
+            write(PATH, quality.name() + "\n" + sharpness + "\n" + stabilize + "\n" + resume.name() + "\n" + aa.name());
             fsr = this;
         }
     }
@@ -61,10 +84,44 @@ public enum Provider {
 
     public static Provider current() { return selected; }
 
+    // The benchmark borrows the renderer, never the saved selection. The two
+    // GGTU getters are masked by Forge mixins, so its config stays untouched.
+    private record Saved(Provider provider, FsrOptions settings, boolean failed, boolean srEnabled) {}
+    private static volatile Saved saved;
+
+    public static boolean benchmarking() { return saved != null; }
+
+    public static void beginBenchmark() {
+        if (!HAS_FSR3 || benchmarking()) throw new IllegalStateException("Benchmark not available");
+        saved = new Saved(selected, fsr, fsrFailed, BridgePlatform.HAS_SR && SrSupport.enabled());
+        selected = OFF;
+        fsrStatus(false, false);
+        if (saved.srEnabled()) SrSupport.preview(false);
+    }
+
+    public static void benchmarkPreset(FsrOptions settings) {
+        if (!benchmarking()) throw new IllegalStateException("Benchmark not running");
+        fsr = settings;
+        selected = FSR3;
+        fsrStatus(false, false);
+    }
+
+    public static void endBenchmark() {
+        Saved back = saved;
+        if (back == null) return;
+        selected = back.provider();
+        fsr = back.settings();
+        fsrStatus(false, back.failed());
+        try {
+            if (BridgePlatform.HAS_SR && SrSupport.enabled() != back.srEnabled())
+                SrSupport.preview(back.srEnabled());
+        } finally { saved = null; }
+    }
+
     // The pack-profile tick runs before the renderer. On upgrade from alpha.1
     // GGTU may still have its own upscaler enabled in its saved configuration.
     public static void prepareFsr() {
-        if (selected == FSR3 && !fsrFailed && !syncing) {
+        if (selected == FSR3 && !fsrFailed && !syncing && !benchmarking()) {
             var config = TemporalUpscalerConfig.get();
             if (config.isUpscalingEnabled()) {
                 config.setUpscalingEnabled(false);
@@ -98,7 +155,7 @@ public enum Provider {
     // Only native settings screens can request a notice. Our own writes, including
     // reload callbacks, must never look like user attempts to disable upscaling.
     public static boolean interceptDisable(Provider source) {
-        if (syncing || selected == OFF || !ManagerScreen.editingNativeOptions()) return false;
+        if (syncing || benchmarking() || selected == OFF || !ManagerScreen.editingNativeOptions()) return false;
         if (!(source == SR ? SrSupport.enabled() : active(source))) return false;
         pendingNotice = true;
         // Keep the active provider intact. Disabling and immediately restoring
@@ -107,7 +164,7 @@ public enum Provider {
     }
 
     public static void syncNativeSwitches(boolean inWorld) {
-        if (syncing) return;
+        if (syncing || benchmarking()) return;
         if (pendingNotice) {
             pendingNotice = false;
             long now = System.nanoTime();
@@ -160,7 +217,7 @@ public enum Provider {
     }
 
     public static void save() {
-        write(FILE, selected.name());
+        if (!benchmarking()) write(FILE, selected.name());
     }
 
     private static void write(Path path, String value) {

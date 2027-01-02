@@ -50,6 +50,18 @@ def shaders(root):
             src = re.sub(r"(#define FSR3UPSCALER_BIND_CB_" + cb + r"\s+)\d+", rf"\g<1>{index}", src)
         src = src.replace("/* app controlled format */", ", rgba8")
         src = src.replace("#extension GL_EXT_shader_explicit_arithmetic_types : require", "")
+        # The SDR adapter has no variable exposure or separate transparency
+        # attachment. These were constant 1x1 dummy texture lookups.
+        src = src.replace("texelFetch(r_input_exposure, FfxInt32x2(0, 0), 0).x", "1.0")
+        src = src.replace("textureLod(r_transparency_and_composition_mask, fUV, 0.0).x", "0.0")
+        if name == "accumulate":
+            original = "HistorySample(params.fReprojectedHrUv, PreviousFrameUpscaleSize())"
+            hook = "void ReprojectHistoryColor("
+            if src.count(original) != 1 or src.count(hook) != 1:
+                raise ValueError("Unexpected FidelityFX reprojection code")
+            fast = Path(__file__).with_name("history.glsl").read_text("utf8")
+            src = src.replace(hook, fast + "\n" + hook)
+            src = src.replace(original, "historyFast(params.iPxHrPos, params.fMotionVector, PreviousFrameUpscaleSize())")
         if name in ("prepare_inputs", "prepare_reactivity", "luma_instability", "accumulate"):
             # Do not let padded invocations splat depth or locks into visible pixels.
             size = "UpscaleSize" if name == "accumulate" else "RenderSize"
@@ -65,4 +77,5 @@ def shaders(root):
         # The pack's final pass is display encoded. Accumulate in linear light.
         src = src.replace("FfxFloat32x4(fColor, 1.0)", "vec4(sqrt(max(fColor, vec3(0))), 1.0)")
         yield PREFIX + name + ".comp", src
-    yield PREFIX + "motion.comp", Path(__file__).with_name("motion.comp").read_text("utf8")
+    for shader in ("motion.comp", "depth_check.comp"):
+        yield PREFIX + shader, Path(__file__).with_name(shader).read_text("utf8")

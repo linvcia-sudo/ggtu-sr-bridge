@@ -68,11 +68,14 @@ abstract class FsrConfigMixin {
         return Provider.wantsFsr() ? 1f : TemporalJitter.rateScale(fps, smooth);
     }
 
-    // Avoid stacking GGTU's negative TAA bias on top of the scale bias.
+    // With stabilization, restore half the scale bias at rest, capped at
+    // half a mip. GGTU's motion relief can release it during a fast pan.
     @Redirect(method = "beforeLevelRenderUnguarded",
             at = @At(value = "INVOKE", target = CONFIG + "getTaauMipBias()F"))
     private static float ggtusr$bias(TemporalUpscalerConfig config) {
-        return Provider.wantsFsr() ? 0 : config.getTaauMipBias();
+        if (!Provider.wantsFsr()) return config.getTaauMipBias();
+        var settings = Provider.fsr();
+        return settings.stabilize() ? settings.quality().detailBias : 0;
     }
 
     @ModifyArg(method = "beforeLevelRenderUnguarded", index = 1, at = @At(value = "INVOKE",

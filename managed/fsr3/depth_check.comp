@@ -1,0 +1,18 @@
+#version 450 core
+// One workgroup every few dozen frames. A sky-only view legitimately
+// clears to 1.0, so distinguish it from broken/zero depth.
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0) uniform sampler2D worldDepth;
+layout(std430, binding=0) writeonly buffer Result { uint status; };
+shared uint flags;
+void main() {
+    if (gl_LocalInvocationIndex == 0) flags = 0u;
+    barrier();
+    ivec2 size = textureSize(worldDepth, 0);
+    ivec2 p = (2 * ivec2(gl_LocalInvocationID.xy) + 1) * size / 32;
+    float z = texelFetch(worldDepth, p, 0).r;
+    if (z > 0.0 && z < 1.0) atomicOr(flags, 1u);
+    else if (z == 1.0) atomicOr(flags, 2u);
+    barrier();
+    if (gl_LocalInvocationIndex == 0) status = flags;
+}
