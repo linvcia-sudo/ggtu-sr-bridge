@@ -13,7 +13,7 @@ from ui_sources import legacy_sodium, ui_source
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
-FSR_VERSION = "1.8.0-alpha.4"
+FSR_VERSION = "1.8.0-alpha.5"
 FRAMEGEN = HERE / "platform" / "forge" / "framegen"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))

@@ -1,8 +1,8 @@
 package ggtusr.mixin;
 
 import com.maxim.resolutionscaler.TemporalUpscalerConfig;
-import com.maxim.resolutionscaler.render.WorldRenderHook;
 import com.maxim.resolutionscaler.render.TemporalJitter;
+import com.maxim.resolutionscaler.render.WorldRenderHook;
 import ggtusr.Provider;
 import ggtusr.fsr3.FsrPack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -60,15 +60,12 @@ abstract class FsrConfigMixin {
         return Provider.wantsFsr() ? Provider.fsr().quality().phases() : config.getJitterPoints();
     }
 
-    @Redirect(method = "applyGpuJitter", at = @At(value = "INVOKE",
-            target = "Lcom/maxim/resolutionscaler/render/TemporalJitter;next(IIF[F)V"))
-    private static void ggtusr$sample(int count, int order, float scale, float[] offset) {
-        TemporalJitter.next(count, order, scale, offset);
-        if (Provider.wantsFsr() && Provider.fsr().stabilize()) {
-            // Keep horizontal coverage for upright edges. A vertical step on
-            // a grazing floor can cross many blocks in a single input pixel.
-            offset[1] *= 0.35f;
-        }
+    // The native accumulator stops measuring FPS when FSR takes over. A
+    // stale rate from before the switch must not shrink FSR's sample area.
+    @Redirect(method = "applyGpuJitter", require = 0, at = @At(value = "INVOKE",
+            target = "Lcom/maxim/resolutionscaler/render/TemporalJitter;rateScale(FZ)F"))
+    private static float ggtusr$jitterScale(float fps, boolean smooth) {
+        return Provider.wantsFsr() ? 1f : TemporalJitter.rateScale(fps, smooth);
     }
 
     // Avoid stacking GGTU's negative TAA bias on top of the scale bias.

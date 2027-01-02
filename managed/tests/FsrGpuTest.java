@@ -96,6 +96,86 @@ public final class FsrGpuTest {
         glDeleteTextures(output);
     }
 
+    private static float halton(int i, int base) {
+        float value = 0;
+        for (float step = 1f/base; i>0; step /= base, i /= base)
+            value += (i % base) * step;
+        return value - 0.5f;
+    }
+
+    // Adjacent floor materials share depth. A narrow hanging bar interrupts
+    // depth. Both regularly cross the jittered sample even with a fixed view.
+    private static void edgeCheck(FsrPipeline fsr) {
+        int w = 256, h = 144;
+        int color = texture(GL_RGBA8, w, h);
+        int depth = texture(GL_DEPTH_COMPONENT32F, w, h);
+        int output = texture(GL_RGBA8, w*2, h*2);
+        var proj = new Matrix4f().perspective(1.2f, (float)w/h, 0.05f, 512);
+        var pixels = java.nio.ByteBuffer.allocateDirect(w*h*4);
+        float[] z = new float[w*h], row = new float[16], col = new float[16];
+        float[] last = new float[32], changes = new float[32];
+        float minContrast = 1, worstPan = 0, worstClear = 0;
+        fsr.resize(w, h, w*2, h*2, true);
+        for (int i=0; i<=96; i++) {
+            int phase = i%32+1;
+            float jx = halton(phase, 2), jy = halton(phase, 3);
+            float travel = Math.max(0, i-63) * 0.15f;
+            pixels.clear();
+            for (int y=0; y<h; y++) for (int x=0; x<w; x++) {
+                boolean floor = x < w/2;
+                boolean wire = Math.abs(x + 0.5f + jx - 192.6f - travel) < 0.8f;
+                boolean dark = i<96 && (floor ? y + 0.5f + jy < 72.45f + travel : wire);
+                byte c = (byte)(dark ? 25 : 230);
+                pixels.put(c).put(c).put(c).put((byte)255);
+                float inv = floor ? 1f/12 - (y + 0.5f + jy - travel - 72) / 220
+                                  : dark ? 1f/8 : 1f/48;
+                z[y*w+x] = (1 - proj.m22() + proj.m32() * Math.max(inv, 1f/400)) * 0.5f;
+            }
+            glTextureSubImage2D(color, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.flip());
+            glTextureSubImage2D(depth, 0, 0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, z);
+            var transform = new Matrix4f();
+            if (i>=64) transform.translate(-0.3f/w, -0.3f/h, 0);
+            fsr.render(color, depth, 0, output, transform, proj, jx, jy, 0.7f, 32, i==0);
+            glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+            int offset = Math.round(2*travel);
+            glGetTextureSubImage(output, 0, 128, h-8+offset, 0, 1, 16, 1, GL_RED, GL_FLOAT, col);
+            glGetTextureSubImage(output, 0, 384-8+offset, h, 0, 16, 1, 1, GL_RED, GL_FLOAT, row);
+            if (i>=32 && i<96) {
+                float low = 1, centre = 0, mass = 0;
+                for (int k=0; k<16; k++) {
+                    low = Math.min(low, row[k]);
+                    float weight = Math.max(0, 230f/255 - row[k]);
+                    centre += (k-7.5f+offset) * weight;
+                    mass += weight;
+                }
+                minContrast = Math.min(minContrast, Math.min(col[12]-col[4], row[1]-low));
+                if (i>=64) worstPan = Math.max(worstPan, Math.abs(centre/mass - 1.2f - 2*travel));
+            }
+            for (int k=0; k<32; k++) {
+                float v = k<16 ? col[k] : row[k-16];
+                if (i>=32 && i<64) changes[k] += Math.abs(v-last[k])/32;
+                if (i==96) worstClear = Math.max(worstClear, Math.abs(v-230f/255));
+                last[k] = v;
+            }
+        }
+        float floorPeak = 0, wirePeak = 0;
+        for (int k=0; k<16; k++) {
+            floorPeak = Math.max(floorPeak, changes[k]);
+            wirePeak = Math.max(wirePeak, changes[k+16]);
+        }
+        check("seams and silhouettes");
+        System.out.println("Floor/wire peak change " + floorPeak + "/" + wirePeak
+                + ", min contrast " + minContrast + ", pan error " + worstPan + ", clear error " + worstClear);
+        // Shimmer must not be traded for missing detail, lag, or trails.
+        if (!(floorPeak < 0.015f && wirePeak < 0.015f && minContrast > 0.35f
+                && worstPan < 0.4f && worstClear < 0.05f))
+            throw new AssertionError("Unstable edge, missing wire or stale history");
+        glDeleteTextures(color);
+        glDeleteTextures(depth);
+        glDeleteTextures(output);
+    }
+
+
     public static void main(String[] args) throws Exception {
         if (!glfwInit()) throw new IllegalStateException("GLFW");
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
@@ -151,6 +231,7 @@ public final class FsrGpuTest {
             }
             temporalCheck(fsr);
             grazingCheck(fsr);
+            edgeCheck(fsr);
             FrameShaderTest.run();
             check("HUD");
         } finally { glfwTerminate(); }

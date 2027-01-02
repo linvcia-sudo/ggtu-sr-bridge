@@ -4,14 +4,15 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 
 ## Forge 1.20.1 · FSR 3.1 测试版
 
-用 [1.8.0-alpha.4](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.4) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。
+用 [1.8.0-alpha.5](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.5) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。
 
 **半透明补帧修复随 GGTU 补帧自动生效**，无需开启 FSR 或安装 SR。质量模式在绘制半透明方块前保存一份深度，按玻璃后景物的距离计算补帧位移。质量和简易模式都会尝试识别半透明 HUD 底色，让面板后的场景继续移动。简易模式只在同一面板内混合。强折射、玻璃花纹、多层透明物体和复杂渐变 UI 仍可能出现重影或局部跳动。
 
 如需 FSR，进入世界开启光影，在 **视频设置 → GGTU 渲染管理** 下方单独打开 **FSR 3.1**，选好预设后点击「应用」。上一版已选 FSR3 的玩家会保留开启状态。
 
 - **质量预设** 控制世界渲染宽高相对输出尺寸的比例。原生抗锯齿 100%，质量约 67%，平衡约 59%，性能 50%，超级性能约 33%。默认质量。HUD 保持原分辨率。
-- **锐度** 可独立调整 0–100，默认 30。**远景防闪烁** 默认开启。它保留完整的横向采样，收窄纵向采样范围，并对远处斜视地面上容易跳动的细节按深度和运动复用前帧。会额外使用一张内部渲染尺寸的 RGBA16F 纹理。关闭后恢复完整采样幅度和按比例调整的纹理偏移。
+- **锐度** 可独立调整 0–100，默认 30。FSR 使用完整的横向和纵向采样范围。地砖接缝、提灯边框和锁链等细节在相邻帧中可能采到边缘两侧的不同颜色。管理器会检查周围 3×3 像素的颜色范围，减少误判。物体移开后，旧颜色超出当前范围时会加快更新。
+- **远景防闪烁** 默认开启。慢速转头或移动时保留更多历史细节，并按深度和运动稳定远处斜视地面的密集条纹。额外使用一张内部渲染尺寸的 RGBA16F 纹理。关闭后恢复 FSR 默认的运动权重和按比例调整的纹理偏移，接缝与轮廓的颜色检查仍然生效。
 - FSR 3.1.4 使用 GGTU 的世界缓冲、相机矩阵、实体运动数据和末端锐化，独立执行时域重建。正常运行时 GGTU 和 SR 原生超分开关均关闭。补帧仍在 GGTU 内设置。关闭 FSR 后恢复上方选定的来源。要完全停止超分，关闭顶部总开关。
 - **光影抗锯齿** 可以保留原设置。对能识别的 Nostalgia v5.1 SR、AA-Toggle、Complementary、Photon 和 BSL 程序，FSR 在运行时接管重复的时域抗锯齿。退出 FSR 时按原选项恢复，可能重载一次光影。管理器不写入光影 ZIP 或其设置文件。未识别的光影仍用原有处理。
 - 若此前 GGTU 自动关闭过光影抗锯齿，停用其超分时它可能恢复先前备份。FSR 的质量、锐度、防闪烁和恢复来源保存在 `config/ggtu-fsr3.txt`，不会改写 GGTU 的质量预设。
@@ -62,7 +63,7 @@ python managed/build.py 1.20.1-forge --base <Forge基础JAR> --classpath-file <c
 python managed/test_fsr3.py <classpath.txt>
 ```
 
-测试命令使用本机 OpenGL 检查实际打包的着色器、颜色回读、历史累积、重置、远处斜面和近景的响应差异、尺寸切换，并从 GGTU JAR 读取补帧着色器，验证注入后的编译和 HUD 透过率。classpath 需包含 Forge GGTU、LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。省略测试命令的 classpath 参数可只做元数据和来源切换测试。
+测试命令使用本机 OpenGL 检查实际打包的着色器、颜色回读、历史累积、重置、远处斜面和近景的响应差异、尺寸切换。接缝和细杆测试会检查静止时的闪烁、移动时的对比度与位置误差，以及移除物体后首帧的残影。测试还会从 GGTU JAR 读取补帧着色器，验证注入后的编译和 HUD 透过率。classpath 需包含 Forge GGTU、LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。省略测试命令的 classpath 参数可只做元数据和来源切换测试。
 
 - `managed/fabric_ports.py --help` 列出 1.20.1、1.21.1、1.21.11 和 26.2 的 Fabric 构建参数。编译须提供目标版本的运行命名空间 Minecraft 客户端、加载器库和客户端渲染依赖。classpath 文件每行一个 JAR。
 - `managed/build.py --help` 列出 1.20.1 Forge、1.21.1 NeoForge 和 26.3 Fabric 的构建参数。这些构建需要基础桥接包。Forge 和 NeoForge 基础包由 `ports/build.py` 生成，26.3 基础包由 `build.ps1` 生成。

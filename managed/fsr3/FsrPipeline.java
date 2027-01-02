@@ -139,7 +139,11 @@ final class FsrPipeline implements AutoCloseable {
         constants.putFloat(1).putFloat(1).putFloat((float)width/displayWidth).putFloat((float)height/displayHeight);
         constants.putFloat(0).putFloat(0).putFloat(1/proj.m00()).putFloat(phases);
         constants.putFloat(dt).putFloat(1).putFloat(1).putFloat(frame);
-        constants.putFloat(1).putFloat(1).putFloat(1).putFloat(1f/3).putFloat(-1f/3);
+        // FSR reaches its minimum history weight at 0.5 pixels in 4K
+        // coordinates. With stabilization, ramp down over a 5-pixel pan
+        // instead. Fast motion and disocclusions still get the SDK limits.
+        float velocityFactor = priorColor != 0 ? 0.1f : 1f;
+        constants.putFloat(velocityFactor).putFloat(1).putFloat(1).putFloat(1f/3).putFloat(-1f/3);
         constants.rewind();
         glNamedBufferData(frameBuffer, constants, GL_STREAM_DRAW);
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, frameBuffer);
