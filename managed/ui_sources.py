@@ -2,6 +2,26 @@
 import re
 
 
+# Render target, client lifetime and camera members used only by the FSR preview.
+# Apply after mapping inherited Screen names (Screen.width != RenderTarget.width).
+def fsr_source(src, name, mc, loader):
+    if name == "BenchmarkScreen":
+        src = ui_source(src, mc, loader)
+    if loader == "forge":
+        return src
+    members = {
+        "m_91087_": "getInstance", "m_91385_": "getMainRenderTarget", "f_91073_": "level",
+        "m_91288_": "getCameraEntity", "m_20185_": "getX", "m_20186_": "getY", "m_20189_": "getZ",
+        "m_146908_": "getYRot", "m_146909_": "getXRot", "f_83915_": "width", "f_83916_": "height",
+        "m_91390_": "isWindowActive", "f_91066_": "options", "m_231817_": "enableVsync",
+        "m_231551_": "get", "m_91268_": "getWindow", "m_85409_": "updateVsync",
+        "m_91265_": "getOverlay", "m_7861_": "removed", "m_237110_": "translatable",
+        "m_237113_": "literal", "m_92834_": "plainSubstrByWidth", "m_91383_": "runTick",
+        "m_91275_": "getFramerateLimit",
+    }
+    return re.sub(r"\b[mf]_\d+_\b", lambda match: members[match[0]], src)
+
+
 def legacy_sodium(src, mc):
     src = src.replace("EmbeddiumPage", "LegacySodiumPage")
     if mc == "1.21.1":

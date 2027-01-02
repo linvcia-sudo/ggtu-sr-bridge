@@ -8,12 +8,12 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from ui_sources import legacy_sodium, ui_source
+from ui_sources import legacy_sodium, ui_source, fsr_source
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = "1.7.0"
-FSR_VERSION = "1.8.0-alpha.6"
+FSR_VERSION = "1.8.0-alpha.7"
 FRAMEGEN = HERE / "platform" / "forge" / "framegen"
 COMMON_MIXINS = ["NativeSwitchesMixin", "GgtuNoticeMixin", "SrNoticeMixin", "ShaderPauseMixin"]
 sys.path.insert(0, str(ROOT))
@@ -52,8 +52,8 @@ def build(args, stage):
     fabric = target.endswith("-fabric")
     neo = target.endswith("-neoforge")
     sdk = args.fsr_sdk
-    if sdk and not forge:
-        raise ValueError("FSR3 preview supports Forge 1.20.1 only")
+    if sdk and not (forge or neo):
+        raise ValueError("FSR3 preview requires a supported OpenGL target")
     version = FSR_VERSION if sdk else VERSION
     files = ["Provider", "ManagerScreen", "SrSupport", "BridgePlatform", *COMMON_MIXINS]
     files += ["EmbeddiumMenuMixin", "EmbeddiumPage", "StencilAccess", "WorldStencilMixin"] if forge else [
@@ -89,10 +89,11 @@ def build(args, stage):
                 src = src.replace("ResourceLocation", "Identifier")
         (stage / (name + ".java")).write_text(src, "utf-8")
     if sdk:
-        for path in [*(HERE / "fsr3").glob("*.java"), *FRAMEGEN.glob("*.java")]:
-            if path.stem == "BenchmarkScreen":
-                (stage / path.name).write_text(ui_source(path.read_text("utf-8"), "1.20.1", "forge"), "utf-8")
-            else:
+        for path in (HERE / "fsr3").glob("*.java"):
+            src = fsr_source(path.read_text("utf-8"), path.stem, *target.split("-"))
+            (stage / path.name).write_text(src, "utf-8")
+        if forge:
+            for path in FRAMEGEN.glob("*.java"):
                 (stage / path.name).write_bytes(path.read_bytes())
     original = ROOT / ("src/main/java/ggtusr" if fabric else "ports") / "IrisWorldDepth.java"
     src = original.read_text("utf-8-sig")
@@ -128,8 +129,9 @@ def build(args, stage):
     if sdk:
         from fsr3.shaders import shaders
         entries.update(shaders(sdk))
-        entries["assets/ggtu_sr_bridge/shaders/transmission.glsl"] = (FRAMEGEN / "transmission.glsl").read_bytes()
-        mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin", "LegacyTextureMixin"]
+        if forge:
+            entries["assets/ggtu_sr_bridge/shaders/transmission.glsl"] = (FRAMEGEN / "transmission.glsl").read_bytes()
+            mixins["client"] += ["TranslucentLayerMixin", "FrameDepthMixin", "FrameShaderMixin", "LegacyTextureMixin"]
         mixins["client"] += ["FsrWorldMixin", "FsrConfigMixin", "FsrViewAccess", "FsrLifetimeMixin", "FsrMotionMixin"]
         mixins["client"] += ["FsrPackLoadMixin", "FsrPackSourceMixin"]
         mixins["client"] += ["FsrOptionMixin", "FsrPropertiesMixin", "FsrProgramMixin"]

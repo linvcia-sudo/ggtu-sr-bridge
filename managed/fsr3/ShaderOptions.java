@@ -33,7 +33,7 @@ final class ShaderOptions {
         Map<String,String> overrides(ShaderAA mode) {
             if (mode == ShaderAA.KEEP || internal) return Map.of();
             Map<String,String> result = new LinkedHashMap<>(temporal);
-            if (mode == ShaderAA.AUTO) result.putAll(spatial);
+            if (mode.automatic()) result.putAll(spatial);
             return result;
         }
     }

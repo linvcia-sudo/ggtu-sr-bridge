@@ -74,7 +74,7 @@ public final class BenchmarkScreen extends Screen {
                 finish("needWorld");
                 return;
             }
-            if (FsrPack.hasInternalUpscaling()) { finish("internal"); return; }
+            if (FsrPack.hasInternalUpscaling() || Provider.active(Provider.VIRA)) { finish("internal"); return; }
             x = camera.m_20185_(); y = camera.m_20186_(); z = camera.m_20189_();
             yaw = camera.m_146908_(); pitch = camera.m_146909_();
             dw = mc.m_91385_().f_83915_; dh = mc.m_91385_().f_83916_;

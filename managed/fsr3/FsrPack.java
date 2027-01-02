@@ -17,7 +17,8 @@ public final class FsrPack {
     private static volatile boolean diagonalProjection;
     private static ShaderOptions.Plan plan;
     private static ShaderAA compiled;
-    private static boolean legacy, retry, bypass, reloading, restoring;
+    private static boolean legacy, retry, bypass, reloading, restoring, complementary;
+    private static boolean scaledShadows;
     static volatile int generation;
 
     private FsrPack() {}
@@ -31,7 +32,7 @@ public final class FsrPack {
         diagonalProjection = false;
         compiled = null;
         plan = null;
-        legacy = false;
+        legacy = complementary = scaledShadows = false;
         bypass = restoring;
         retry = false;
     }
@@ -56,13 +57,18 @@ public final class FsrPack {
         compiled = ShaderAA.KEEP;
     }
 
+    static boolean complementary(boolean recognized) {
+        complementary = recognized && plan != null && !plan.internal();
+        return complementary && compiled.automatic();
+    }
+
     public static String statusKey() {
         if (bypass) return "ggtusr.aa.retry";
         if (mode() == ShaderAA.KEEP) return "ggtusr.aa.kept";
         if (plan != null && plan.internal()) return "ggtusr.aa.internal";
         if (compiled == null || compiled == ShaderAA.KEEP) return "ggtusr.aa.unchanged";
         boolean temporal = legacy || (plan != null && !plan.temporal().isEmpty());
-        boolean spatial = plan != null && compiled == ShaderAA.AUTO && !plan.spatial().isEmpty();
+        boolean spatial = plan != null && compiled.automatic() && !plan.spatial().isEmpty();
         return temporal ? spatial ? "ggtusr.aa.both" : "ggtusr.aa.temporal"
                 : spatial ? "ggtusr.aa.spatial" : "ggtusr.aa.unchanged";
     }
@@ -73,10 +79,18 @@ public final class FsrPack {
 
     public static void failedLoad() {
         if (!bypass && compiled != null && compiled != ShaderAA.KEEP
-                && (legacy || (plan != null && !plan.overrides(compiled).isEmpty()))) retry = true;
+                && (legacy || complementary || (plan != null && !plan.overrides(compiled).isEmpty()))) retry = true;
     }
 
     public static String preprocess(String source) {
+        if (complementary && compiled == ShaderAA.COMPACT_SHADOWS) {
+            String scaled = Complementary.scaleShadows(source);
+            if (!scaledShadows && scaled != source) {
+                scaledShadows = true;
+                LOG.log(System.Logger.Level.INFO, "FSR 3.1 Complementary shadow map scaling enabled");
+            }
+            source = scaled;
+        }
         // Some packs drop off-centre projection terms in vertex programs.
         // The regular path above already applied all confirmed options.
         if (!diagonalProjection && source.contains("project(gl_ProjectionMatrix, view_pos)"))
@@ -126,6 +140,7 @@ public final class FsrPack {
         if (!retry) {
             if (compiled == null || compiled == mode() || !IrisCompat.isShaderPackInUse()) return;
             boolean changed = legacy && (compiled == ShaderAA.KEEP || mode() == ShaderAA.KEEP);
+            changed |= complementary && (compiled.automatic() || mode().automatic());
             if (plan != null) changed |= !plan.overrides(compiled).equals(plan.overrides(mode()));
             if (!changed) { compiled = mode(); return; }
         } else LOG.log(System.Logger.Level.WARNING, "Retrying shader pack once with its original AA");

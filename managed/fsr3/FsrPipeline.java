@@ -17,9 +17,9 @@ final class FsrPipeline implements AutoCloseable {
     private final float[] matrix = new float[16];
     private static final int[] FAR_DEPTH = {Float.floatToRawIntBits(1)};
     private int point, linear, mip, frameBuffer, spdBuffer;
-    private int motionPass, prepare, luminance, pyramid, shading, reactivity, instability, accumulate;
-    private int motion, color, priorColor, reactive, velocity, depth, nearest, far, halfFar, change, masks;
-    private int locks, unstable, mips, counter, info, zero;
+    private int motionPass, prepare, pyramid, shading, reactivity, instability, accumulate;
+    private int motion, color, priorColor, reactive, velocity, depth, nearest, halfFar, change, masks;
+    private int locks, unstable, mips, counter, zero;
     private int[] luma, accumulation, history, lumaHistory;
     private int width, height, displayWidth, displayHeight, frame;
     private float oldX, oldY;
@@ -32,7 +32,6 @@ final class FsrPipeline implements AutoCloseable {
     void init() throws IOException {
         motionPass = program("motion");
         prepare = program("prepare_inputs");
-        luminance = program("luma_pyramid");
         pyramid = program("shading_change_pyramid");
         shading = program("shading_change");
         reactivity = program("prepare_reactivity");
@@ -107,21 +106,20 @@ final class FsrPipeline implements AutoCloseable {
         velocity = texture(GL_RG16F);
         depth = texture(GL_R32F);
         nearest = texture(GL_R32UI);
-        far = texture(GL_R16F);
         halfFar = texture(GL_R16F, w/2, h/2, 1);
         change = texture(GL_R8, w/2, h/2, 1);
         masks = texture(GL_RGBA8);
         unstable = texture(GL_R16F);
         locks = texture(GL_R8, dw, dh, 1);
-        mips = texture(GL_RG16F, w/2, h/2, 6);
+        mips = texture(GL_RG16F, w/2, h/2, 3);
         counter = texture(GL_R32UI, 1, 1, 1);
-        info = texture(GL_RGBA32F, 1, 1, 1);
         zero = texture(GL_R8, 1, 1, 1);
         luma = pair(GL_R16F, w, h);
         accumulation = pair(GL_R8, w, h);
         history = pair(GL_RGBA16F, dw, dh);
         lumaHistory = pair(GL_RGBA8, w, h);
-        int count = Math.min(12, 31 - Integer.numberOfLeadingZeros(Math.max(w, h)));
+        // The SDK shading-change filter reads precisely mip levels 0..2.
+        int count = 3;
         glNamedBufferData(spdBuffer, new int[]{count, groups(w,64)*groups(h,64), 0,0, w,h, 0,0}, GL_STATIC_DRAW);
         lastTime = 0;
     }
@@ -191,7 +189,6 @@ final class FsrPipeline implements AutoCloseable {
             clear(zero);
             // Accumulate writes zero to every new-lock pixel on completion.
             clear(locks);
-            glClearTexImage(info, 0, GL_RGBA, GL_FLOAT, new float[]{-1,1,0,0});
             glClearTexImage(counter, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, (ByteBuffer)null);
         }
         int cur = frame & 1, prev = cur ^ 1;
@@ -222,20 +219,13 @@ final class FsrPipeline implements AutoCloseable {
         image(0, velocity, GL_RG16F);
         image(1, depth, GL_R32F);
         image(2, nearest, GL_R32UI);
-        image(3, far, GL_R16F);
+        image(3, halfFar, GL_R16F);
         image(4, luma[cur], GL_R16F);
         dispatch(width, height, 8);
 
-        begin(luminance, luma[cur], far);
-        image(0, counter, GL_R32UI);
-        image(1, info, GL_RGBA32F);
-        image(2, halfFar, GL_R16F);
-        glBindImageTexture(7, mips, 5, false, 0, GL_READ_WRITE, GL_RG16F);
-        dispatch(width, height, 64);
-
         begin(pyramid, luma[cur], luma[prev], velocity, zero);
         image(0, counter, GL_R32UI);
-        for (int i=0; i<6; i++) glBindImageTexture(i+1, mips, i, false, 0, GL_READ_WRITE, GL_RG16F);
+        for (int i=0; i<3; i++) glBindImageTexture(i+1, mips, i, false, 0, GL_READ_WRITE, GL_RG16F);
         dispatch(width, height, 64);
 
         glBindSampler(0, mip);
@@ -251,7 +241,7 @@ final class FsrPipeline implements AutoCloseable {
         dispatch(width, height, 8);
 
         glBindSampler(0, linear);
-        begin(instability, zero, masks, velocity, info, lumaHistory[prev], halfFar, luma[cur]);
+        begin(instability, zero, masks, velocity, zero, lumaHistory[prev], halfFar, luma[cur]);
         image(0, lumaHistory[cur], GL_RGBA8);
         image(1, unstable, GL_R16F);
         dispatch(width, height, 8);

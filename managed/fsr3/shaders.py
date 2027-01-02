@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-PASSES = ("prepare_inputs", "luma_pyramid", "shading_change_pyramid", "shading_change",
+PASSES = ("prepare_inputs", "shading_change_pyramid", "shading_change",
           "prepare_reactivity", "luma_instability", "accumulate")
 PREFIX = "assets/ggtu_sr_bridge/fsr3/"
 OPTIONS = """#version 450 core
@@ -62,18 +62,34 @@ def shaders(root):
             fast = Path(__file__).with_name("history.glsl").read_text("utf8")
             src = src.replace(hook, fast + "\n" + hook)
             src = src.replace(original, "historyFast(params.iPxHrPos, params.fMotionVector, PreviousFrameUpscaleSize())")
-        if name in ("prepare_inputs", "prepare_reactivity", "luma_instability", "accumulate"):
+        if name == "prepare_inputs":
+            # In the SDR permutation exposure is fixed at one. The only
+            # remaining consumer of luma SPD needs its first 2x2 depth mean.
+            # Preserve the intermediate R16F rounding inside each 8x8 tile.
+            store = "StoreFarthestDepth(iPxPos, fFarthestDepthInMeters);"
+            main = "PrepareInputs(FfxInt32x2(gl_GlobalInvocationID.xy));"
+            if src.count(store) != 1 or src.count(main) != 1:
+                raise ValueError("Unexpected FidelityFX prepare pass")
+            src = src.replace("void PrepareInputs(", "shared float farTile[64];\nvoid PrepareInputs(")
+            src = src.replace(store, "farTile[gl_LocalInvocationIndex] = "
+                              "unpackHalf2x16(packHalf2x16(vec2(fFarthestDepthInMeters,0))).x;")
+            src = src.replace(main, """ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(p, RenderSize()))) PrepareInputs(p);
+    barrier();
+    if (all(equal(p & 1, ivec2(0))) && all(lessThan(p + 1, RenderSize()))) {
+        uint i = gl_LocalInvocationIndex;
+        float d = (farTile[i] + farTile[i+1] + farTile[i+8] + farTile[i+9]) * 0.25;
+        StoreFarthestDepth(p / 2, d);
+    }""")
+        if name in ("prepare_reactivity", "luma_instability", "accumulate"):
             # Do not let padded invocations splat depth or locks into visible pixels.
             size = "UpscaleSize" if name == "accumulate" else "RenderSize"
             src, count = re.subn(r"void main\(\)\s*\{", "void main() {\n"
                                  f"    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), {size}()))) return;", src)
             if count != 1:
                 raise ValueError(f"Unexpected SDK entry point in {name}")
-        if name == "luma_pyramid":
-            # Luma SPD only stores/loads pyramid level 5. Fit the GL minimum of 8 images.
-            src = re.sub(r"(?m)^layout .*rw_spd_mip[0-4];$", "", src)
-            src = re.sub(r"(?m)^    (LOAD|STORE)\([0-4]\);$", "", src)
-            src = re.sub(r"(#define FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH_MIP1\s+)8", r"\g<1>2", src)
+        if name == "shading_change" and "s_MipLevelsToUse = 3;" not in src:
+            raise ValueError("Unexpected FidelityFX shading change mip count")
         # The pack's final pass is display encoded. Accumulate in linear light.
         src = src.replace("FfxFloat32x4(fColor, 1.0)", "vec4(sqrt(max(fColor, vec3(0))), 1.0)")
         yield PREFIX + name + ".comp", src

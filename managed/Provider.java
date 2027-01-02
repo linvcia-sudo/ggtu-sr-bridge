@@ -36,7 +36,10 @@ public enum Provider {
         public int phases() { return Math.round(8 / (scale * scale)); }
     }
 
-    public enum ShaderAA { AUTO, TEMPORAL, KEEP }
+    public enum ShaderAA {
+        AUTO, TEMPORAL, KEEP, COMPACT_SHADOWS;
+        public boolean automatic() { return this == AUTO || this == COMPACT_SHADOWS; }
+    }
 
     public record FsrOptions(Quality quality, int sharpness, boolean stabilize, Provider resume, ShaderAA aa) {
         public static final FsrOptions DEFAULT = new FsrOptions(Quality.QUALITY, 30, true, AUTO, ShaderAA.AUTO);

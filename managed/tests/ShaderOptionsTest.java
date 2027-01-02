@@ -36,6 +36,14 @@ public final class ShaderOptionsTest {
                 Map.of("value.FXAA_DEFINE.-1","§aOFF", "value.TAA_DEFINE.-1","Auto",
                         "value.TAA_DEFINE.0","§cOFF [-]"));
         assert numeric.overrides(ShaderAA.AUTO).equals(Map.of("TAA_DEFINE","0", "FXAA_DEFINE","-1","SMAA","0"));
+        assert numeric.overrides(ShaderAA.COMPACT_SHADOWS).equals(numeric.overrides(ShaderAA.AUTO));
+        String declaration = "const int shadowMapResolution = 2048;";
+        assert Complementary.scaleShadows(declaration).equals(declaration);
+        String tree = "#if SHADOW_QUALITY >= 5 || SHADOW_SMOOTHING < 3\nTAA_MOVEMENT_IMPROVEMENT_FILTER\n"
+                + "const int shadowMapResolution = 1024;\n" + declaration;
+        assert Complementary.scaleShadows(tree).equals(tree.replace("2048", "1280"));
+        String props = "program.world0/composite7.enabled=false";
+        assert Complementary.properties(props, path -> "unknown version").equals(props);
         for (String name : List.of("TAAU", "TAA_UPSCALING", "enableTAAU", "TemporalUpsampling")) {
             var scaled = ShaderOptions.identify(Map.of(name, on, "FXAA", on, "TAA", on), Map.of());
             assert scaled.internal() && scaled.overrides(ShaderAA.AUTO).isEmpty();

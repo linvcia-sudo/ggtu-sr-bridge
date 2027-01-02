@@ -1,4 +1,4 @@
-"""Check only the Forge preview. Optionally exercise its actual shaders on a local GPU."""
+"""Check an FSR preview. Pass the Forge classpath to include the shared GPU tests."""
 import json
 import os
 import subprocess
@@ -14,14 +14,24 @@ from fsr3.shaders import PASSES, PREFIX
 def main():
     if not __debug__:
         raise RuntimeError('Assertions are required')
-    target = "1.20.1-forge"
+    target = "1.21.1-neoforge" if "--neo" in sys.argv else "1.20.1-forge"
     jar = ROOT / "releases" / f"ggtu-render-manager-{FSR_VERSION}+mc{target}.jar"
     check_jar(jar, target, FSR_VERSION)
     with ZipFile(jar) as archive:
         assert "META-INF/LICENSE-FidelityFX.txt" in archive.namelist()
         mixins = json.loads(archive.read("ggtu_sr_bridge.mixins.json"))["client"]
         assert {"FsrPackLoadMixin", "FsrPackSourceMixin", "FsrConfigMixin", "FsrWorldMixin",
-                "FsrLifetimeMixin", "LegacyTextureMixin", "FrameDepthMixin", "FrameShaderMixin"}.issubset(mixins)
+                "FsrLifetimeMixin"}.issubset(mixins)
+        forge_only = {"LegacyTextureMixin", "FrameDepthMixin", "FrameShaderMixin", "TranslucentLayerMixin"}
+        if target == "1.20.1-forge":
+            assert forge_only.issubset(mixins)
+        else:
+            assert forge_only.isdisjoint(mixins)
+            assert b"runTick(Z)V" in archive.read("ggtusr/mixin/FsrLifetimeMixin.class")
+            assert b"getMainRenderTarget" in archive.read("ggtusr/mixin/FsrWorldMixin.class")
+        assert "ggtusr/fsr3/Complementary.class" in archive.namelist()
+        assert PREFIX + "luma_pyramid.comp" not in archive.namelist()
+        assert b"farTile" in archive.read(PREFIX + "prepare_inputs.comp")
         assert {"FsrOptionMixin", "FsrPropertiesMixin", "FsrProgramMixin", "BenchmarkConfigMixin",
                 "BenchmarkProfileMixin"}.issubset(mixins)
         assert b"historyFast(params.iPxHrPos" in archive.read(PREFIX + "accumulate.comp")
@@ -42,7 +52,7 @@ def main():
                                 "-cp", cp, "ggtusr." + test], cwd=tmp, check=True)
             print(target, "with SR" if sr else "without SR", "passed")
 
-    if len(sys.argv) == 2:
+    if len(sys.argv) == 2 and target == "1.20.1-forge":
         with tempfile.TemporaryDirectory() as tmp:
             cp = os.pathsep.join([tmp, str(jar), *Path(sys.argv[1]).read_text("utf-8-sig").splitlines()])
             subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", tmp,

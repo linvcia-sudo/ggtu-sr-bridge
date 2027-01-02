@@ -2,11 +2,11 @@
 
 Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 使用，按光影状态切换世界超分辨率。**Super Resolution（SR）可选。** 补帧始终由 GGTU 单独控制。
 
-## Forge 1.20.1 · FSR 3.1 测试版
+## Forge 1.20.1 和 NeoForge 1.21.1 · FSR 3.1 测试版
 
-用 [1.8.0-alpha.6](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.6) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。此预览版仅适用于 Forge 1.20.1。
+用 [1.8.0-alpha.7](https://github.com/linvcia-sudo/ggtu-sr-bridge/releases/tag/v1.8.0-alpha.7) 替换旧的渲染管理或 Bridge JAR，保留 GGTU 和它的依赖。两端共用 FSR 3.1.4、锐度、抗闪烁、光影接管和一键跑分。请按 Minecraft 和加载器选用对应文件。
 
-**半透明补帧修复随 GGTU 补帧自动生效**，无需开启 FSR 或安装 SR。质量模式在绘制半透明方块前保存一份深度，按玻璃后景物的距离计算补帧位移。质量和简易模式都会尝试识别半透明 HUD 底色，让面板后的场景继续移动。简易模式只在同一面板内混合。强折射、玻璃花纹、多层透明物体和复杂渐变 UI 仍可能出现重影或局部跳动。
+**仅 Forge 1.20.1 的半透明补帧修复随 GGTU 补帧自动生效**，无需开启 FSR 或安装 SR。质量模式在绘制半透明方块前保存一份深度，按玻璃后景物的距离计算补帧位移。质量和简易模式都会尝试识别半透明 HUD 底色，让面板后的场景继续移动。简易模式只在同一面板内混合。强折射、玻璃花纹、多层透明物体和复杂渐变 UI 仍可能出现重影或局部跳动。
 
 如需 FSR，进入世界开启光影，在 **视频设置 → GGTU 渲染管理** 下方单独打开 **FSR 3.1**，选好预设后点击「应用」。上一版已选 FSR3 的玩家会保留开启状态。
 
@@ -25,9 +25,15 @@ Minecraft 客户端模组，原名 GGTU + Super Resolution Bridge。搭配 GGTU 
 - 测试完成或按 Esc 取消时恢复原设置。移动、切换世界或光影、改变输出尺寸、实际执行路径不符时停止测试。光影自带超分开启时先关掉它。纯天空可能没有可验证的深度，建议面向有地形的场景。
 - 成绩只代表这一处固定视角。外部限帧、CPU 瓶颈、动态天气、区块加载和多人世界的变化都可能影响结果。帧率波动大时可在同一位置复测。
 
+### Complementary 优化
+
+「光影优化」默认选「自动接管」。Reimagined 和 Unbound 使用共同的后处理结构。遇到已经确认只做拷贝的 TAA 程序，管理器会在 TAA、FXAA 均关闭时跳过它。已识别的 Complementary 选项组合还会关闭内部锐化，使用输出分辨率的锐度设置。若想保留光影自己的锐化，可选「仅时域」或「保留原设置」。
+
+如果 GPU 负载较高，选「自动+Com 阴影缩放」可进一步缩小已识别的 Complementary 阴影贴图。2048 降到 1280，4096 降到 2560，1024 保持原样。阴影距离和世界渲染比例不变，阴影边缘可能变软。切回「自动接管」即可恢复。未匹配到对应代码时沿用普通自动接管。跑分关闭档用光影原设置，启用该选项时显示的是超分和阴影缩放的合计收益。
+
 ### 光影抗锯齿和运动矢量
 
-管理器读取 Oculus 解析出的光影选项和关闭值，给着色器编译、属性条件、程序开关传入同一份临时设置。无需改光影 ZIP、重打包或分发修改版。切换来源或策略时可能重载一次光影，退出 FSR 后恢复原选项。
+管理器读取 Oculus 或 Iris 解析出的光影选项和关闭值，给着色器编译、属性条件、程序开关传入同一份临时设置。无需改光影 ZIP、重打包或分发修改版。切换来源或策略时可能重载一次光影，退出 FSR 后恢复原选项。
 
 | 光影抗锯齿 | FSR 运行时的处理 |
 | --- | --- |
@@ -72,7 +78,7 @@ FSR 使用世界合成颜色、标准 OpenGL 世界深度以及前后帧的相�
 
 **没有启用光影时，所有来源都暂停超分。** 重新开启光影后按之前的选择恢复。只想补帧时，在管理器里关闭「启用超分辨率」并应用，再到 GGTU 设置补帧。
 
-如果在 GGTU 或 SR 原设置页关闭受管理的超分，游戏会提示去管理器关闭。原设置页仍可调整算法、预设和锐度。旧配置继续使用 `config/ggtu-sr-provider.txt`，可选值为 `AUTO`、`GGTU`、`SR`、`VIRA`、`OFF`，Forge 测试版另支持 `FSR3`。不可用的来源按自动模式处理。
+如果在 GGTU 或 SR 原设置页关闭受管理的超分，游戏会提示去管理器关闭。原设置页仍可调整算法、预设和锐度。旧配置继续使用 `config/ggtu-sr-provider.txt`，可选值为 `AUTO`、`GGTU`、`SR`、`VIRA`、`OFF`，FSR 测试版另支持 `FSR3`。不可用的来源按自动模式处理。
 
 ## Forge 1.20.1 的地形兼容
 
@@ -80,14 +86,16 @@ FSR 使用世界合成颜色、标准 OpenGL 世界深度以及前后帧的相�
 
 ## 构建
 
-Forge FSR3 测试版额外使用 [AMD FidelityFX SDK v1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v1.1.4)（`c6efa6bf7f2027b3ec94f28578bb5965eabb9e55`）。检出该版本，将 SDK 根目录传给 `--fsr-sdk`。构建脚本展开上游 GLSL 头文件、转换纹理和图像绑定，将七个 FSR 计算阶段、运动矢量着色器和 AMD 许可一起打包。无需安装原生 SDK 或另行下载 DLL。
+FSR3 测试版额外使用 [AMD FidelityFX SDK v1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v1.1.4)（`c6efa6bf7f2027b3ec94f28578bb5965eabb9e55`）。检出该版本，将 SDK 根目录传给 `--fsr-sdk`。构建脚本展开上游 GLSL 头文件、转换纹理和图像绑定，将六个 FSR 计算阶段（固定曝光下把所需的深度缩小合并到输入准备阶段）、运动矢量着色器和 AMD 许可一起打包。无需安装原生 SDK 或另行下载 DLL。
 
 ```text
 python managed/build.py 1.20.1-forge --base <Forge基础JAR> --classpath-file <classpath.txt> --fsr-sdk <FidelityFX-SDK根目录>
 python managed/test_fsr3.py <classpath.txt>
+python managed/build.py 1.21.1-neoforge --base <NeoForge基础JAR> --classpath-file <neo-classpath.txt> --fsr-sdk <FidelityFX-SDK根目录>
+python managed/test_fsr3.py --neo
 ```
 
-Forge 预览版的编译 classpath 还需加入 Oculus（本次使用 mc1.20.1-1.8.0）及其依赖。它们不打包进管理器。GPU 测试需要 Forge GGTU、LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。
+Forge 预览版的编译 classpath 还需加入 Oculus（本次使用 mc1.20.1-1.8.0）及其依赖。NeoForge 对应加入 Iris（本次使用 1.8.12）。它们不打包进管理器。GPU 测试需要 Forge GGTU、LWJGL、OpenGL、GLFW、对应平台的 natives 和 JOML。
 
 测试检查实际打包的着色器、颜色回读、累积与重置、相机与实体运动、空天空和全零深度、尺寸切换，以及接缝和细杆的闪烁、对比度、位置误差和移除残影。还会从 GGTU JAR 读取补帧着色器，验证注入后的编译和 HUD 透过率。省略测试命令的 classpath 参数可只检查元数据、来源切换、选项识别和跑分统计。
 
